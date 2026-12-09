@@ -147,6 +147,8 @@ The Qdrant client unmarshals `id` into `interface{}` and converts to string with
 | `MEMORY_USER` | `claude` | Username stored in fact metadata |
 | `MEMORY_DOMAIN` | required | Domain — MCP at `mcp.<domain>` (used by Traefik labels in deploy) |
 | `QDRANT_URL` | `http://memory-qdrant:6333` | Qdrant endpoint. In production: `http://infra-qdrant:6333` |
+| `QDRANT_API_KEY_FILE` | none | Absolute path to a file holding the Qdrant service API key (sent as `api-key`). Preferred over `QDRANT_API_KEY`; set at most one. Unset means no Qdrant auth. An unreadable or malformed key fails startup. |
+| `QDRANT_API_KEY` | none | Qdrant service API key as a value; use only where a secret file is impractical. |
 | `EMBED_URL` | `http://memory-embeddings:80` | TEI endpoint |
 | `EMBED_MODEL` | `intfloat/multilingual-e5-small` | Expected TEI model ID |
 | `EMBED_MODEL_REVISION` | pinned commit | Immutable 40-character model commit |

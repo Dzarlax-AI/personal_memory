@@ -33,11 +33,27 @@ type CollectionInfo struct {
 	Metadata   map[string]any
 }
 
+// NewClient returns a client for one collection. It authenticates with the API
+// key from QDRANT_API_KEY or QDRANT_API_KEY_FILE when one is configured; an
+// invalid key configuration makes every request fail instead of being sent
+// unauthenticated.
 func NewClient(url, collection string) *Client {
+	key, err := defaultAPIKey()
+	return newClient(url, collection, key, err)
+}
+
+// NewClientWithAPIKey returns a client that sends apiKey to Qdrant, ignoring
+// the environment. An empty apiKey disables authentication.
+func NewClientWithAPIKey(url, collection, apiKey string) *Client {
+	apiKey = strings.TrimSpace(apiKey)
+	return newClient(url, collection, apiKey, validateAPIKey(apiKey))
+}
+
+func newClient(url, collection, apiKey string, keyErr error) *Client {
 	return &Client{
 		url:        url,
 		collection: collection,
-		httpClient: &http.Client{Timeout: defaultHTTPTimeout},
+		httpClient: &http.Client{Timeout: defaultHTTPTimeout, Transport: newAuthTransport(url, apiKey, keyErr)},
 	}
 }
 
