@@ -14,6 +14,7 @@ import (
 
 	"github.com/Dzarlax-AI/personal-memory/internal/aipolicy"
 	"github.com/Dzarlax-AI/personal-memory/internal/embeddings"
+	"github.com/Dzarlax-AI/personal-memory/internal/qdrant"
 )
 
 const (
@@ -526,6 +527,10 @@ func (c *Config) ValidateIndexer() error {
 
 func (c *Config) validateIndexerSettings(requireEnabled bool) error {
 	if err := validateHTTPURL("QDRANT_URL", c.QdrantURL); err != nil {
+		return err
+	}
+	// Fail at startup rather than on the first Qdrant request.
+	if _, err := qdrant.APIKeyFromEnv(); err != nil {
 		return err
 	}
 	if c.EmbeddingProfiles != nil {

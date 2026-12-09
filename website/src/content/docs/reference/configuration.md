@@ -13,6 +13,8 @@ Use `.env` (not source control) for deployment values. Required values are enfor
 | `API_KEY` | none | Required unless generic OAuth is enabled or isolated development enables `ALLOW_INSECURE_AUTH`; always required for Todoist. Cloudflare Access on `/memory/oauth` does not replace the native endpoint's API key. |
 | `ALLOW_INSECURE_AUTH` | `false` | Isolated-development escape hatch for `/memory` without API-key/OAuth auth and for Viz without `VIZ_PROXY_SECRET`; it never removes Todoist's `API_KEY` requirement. Never enable in staging or production. |
 | `QDRANT_URL` | `http://memory-qdrant:6333` | Qdrant base URL. |
+| `QDRANT_API_KEY_FILE` | none | Absolute path to a file holding the Qdrant service API key (sent as `api-key`). Preferred over `QDRANT_API_KEY`; set at most one. Unset means no Qdrant auth. An unreadable or malformed key fails startup. |
+| `QDRANT_API_KEY` | none | Qdrant service API key as a value; use only where a secret file is impractical. |
 | `EMBED_PROFILES_FILE` | none | Opt-in JSON profile/binding file for TEI, llama.cpp, OpenAI, or Google. Set its container path in both server and standalone indexer. |
 | `EMBED_URL` | `http://memory-embeddings:80` | TEI base URL. |
 | `EMBED_MODEL` | `intfloat/multilingual-e5-small` | Expected TEI model ID for the legacy path. |
