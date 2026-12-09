@@ -113,3 +113,40 @@ func TestInvalidKeyConfigurationFailsClosed(t *testing.T) {
 		t.Fatal("request reached Qdrant despite invalid key configuration")
 	}
 }
+
+// roundTripRecorder captures the api-key header of each request it sees.
+type roundTripRecorder struct{ keys map[string]string }
+
+func (r *roundTripRecorder) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.keys[req.URL.String()] = req.Header.Get(apiKeyHeader)
+	return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody, Header: http.Header{}, Request: req}, nil
+}
+
+func TestAPIKeyBoundToConfiguredOrigin(t *testing.T) {
+	rec := &roundTripRecorder{keys: map[string]string{}}
+	transport := newAuthTransport("https://qdrant.example:6333", "s3cret-key", nil).(*authTransport)
+	transport.base = rec
+
+	cases := map[string]string{
+		"https://qdrant.example:6333/collections": "s3cret-key", // configured origin
+		"HTTPS://QDRANT.EXAMPLE:6333/collections": "s3cret-key", // case-insensitive
+		"http://qdrant.example:6333/collections":  "",           // https -> http downgrade
+		"https://qdrant.example/collections":      "",           // different port
+		"https://other.example:6333/collections":  "",           // different host
+	}
+	for raw, want := range cases {
+		req, err := http.NewRequest(http.MethodGet, raw, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := transport.RoundTrip(req); err != nil {
+			t.Fatal(err)
+		}
+		if got := rec.keys[req.URL.String()]; got != want {
+			t.Errorf("%s: api-key = %q, want %q", raw, got, want)
+		}
+		if req.Header.Get(apiKeyHeader) != "" {
+			t.Errorf("%s: transport mutated the caller's request", raw)
+		}
+	}
+}

@@ -105,11 +105,14 @@ func defaultAPIKey() (string, error) {
 	return envAPIKey, envAPIKeyErr
 }
 
-// authTransport adds the API key to requests for the configured Qdrant host
-// only, so a redirect to another host never receives it. A configuration
-// error fails every request closed instead of silently going unauthenticated.
+// authTransport adds the API key only to requests for the configured Qdrant
+// origin: the same scheme and host (including port). A redirect to another
+// host, or from https to http on the same host, never receives the key. A
+// configuration error fails every request closed instead of silently going
+// unauthenticated.
 type authTransport struct {
 	base   http.RoundTripper
+	scheme string
 	host   string
 	key    string
 	keyErr error
@@ -122,12 +125,16 @@ func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		return nil, fmt.Errorf("qdrant API key configuration: %w", t.keyErr)
 	}
-	if t.key == "" || !strings.EqualFold(req.URL.Host, t.host) {
+	if t.key == "" || !t.sameOrigin(req.URL) {
 		return t.base.RoundTrip(req)
 	}
 	clone := req.Clone(req.Context())
 	clone.Header.Set(apiKeyHeader, t.key)
 	return t.base.RoundTrip(clone)
+}
+
+func (t *authTransport) sameOrigin(u *url.URL) bool {
+	return t.scheme != "" && strings.EqualFold(u.Scheme, t.scheme) && strings.EqualFold(u.Host, t.host)
 }
 
 // newAuthTransport returns the transport for a client of baseURL. With no key
@@ -136,9 +143,9 @@ func newAuthTransport(baseURL, key string, keyErr error) http.RoundTripper {
 	if key == "" && keyErr == nil {
 		return http.DefaultTransport
 	}
-	host := ""
+	t := &authTransport{base: http.DefaultTransport, key: key, keyErr: keyErr}
 	if parsed, err := url.Parse(baseURL); err == nil {
-		host = parsed.Host
+		t.scheme, t.host = parsed.Scheme, parsed.Host
 	}
-	return &authTransport{base: http.DefaultTransport, host: host, key: key, keyErr: keyErr}
+	return t
 }
