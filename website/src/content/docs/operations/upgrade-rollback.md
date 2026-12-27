@@ -4,6 +4,18 @@ title: Upgrade and rollback
 
 ## Local release assets
 
+### Before you start: Qdrant version
+
+Compare the Qdrant version in your current Compose file with the new one. Releases that pinned digest `f1c7272c…` run 1.17.0; newer ones pin 1.20.0. If the version does not change, continue with [Replace the Compose file](#replace-the-compose-file).
+
+If it changes, do this first, while the old version is still running:
+
+1. Stop `memory-mcp`, create a snapshot of every collection, and copy the snapshots out of the container. They are the only way back to the old version.
+2. Upgrade one minor version at a time, as Qdrant recommends: run `memory-qdrant` on `qdrant/qdrant:v1.18.3`, then `v1.19.2`. Wait until every collection is `green` before each next step.
+3. Continue with the new Compose file, which starts 1.20.0.
+
+### Replace the Compose file
+
 Keep the current file as a rollback candidate, download the architecture-specific asset for the desired version, and verify its checksum before replacing `compose.yaml`:
 
 ```bash
@@ -23,7 +35,11 @@ docker compose up -d --wait --wait-timeout 120 memory-mcp
 curl -fsS http://127.0.0.1:8000/health
 ```
 
-For rollback, restore `compose.previous.yaml`, pull its pinned images, and repeat the same staged start. Named volumes remain in place:
+### Roll back
+
+If both Compose files pin the same Qdrant version, restore `compose.previous.yaml`, pull its pinned images, and repeat the same staged start. Named volumes remain in place.
+
+If the Qdrant version changed, do not start the old version on the upgraded volume. Start it with a new, empty volume and restore the snapshots from the preparation step. To roll back only the application, keep the new Qdrant image and change just the `memory-mcp` image.
 
 ```bash
 mv compose.previous.yaml compose.yaml
@@ -31,12 +47,6 @@ docker compose pull
 docker compose up -d memory-qdrant memory-embeddings
 docker compose up -d --wait --wait-timeout 120 memory-mcp
 ```
-
-### Upgrading Qdrant
-
-The Compose assets now pin Qdrant 1.20.0 instead of 1.17.0. Qdrant recommends upgrading one minor version at a time. Before the first start on the new image, create a snapshot of every collection and copy the snapshots out of the container. For the recommended path, start `memory-qdrant` on `v1.18.3`, then `v1.19.2`, then the pinned image, and wait until every collection is `green` before each next step.
-
-To return to an older Qdrant, restore the snapshots into an empty volume running the old version. Do not start the old image on a volume that a newer version has already opened.
 
 Stop if a release declares a data migration or embedding identity changes. Such a release needs a separate migration and rollback contract; deleting volumes is not rollback.
 
