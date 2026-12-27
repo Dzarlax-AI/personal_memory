@@ -3,6 +3,13 @@ title: What's new
 description: Unreleased context-correctness improvements and upgrade notes.
 ---
 
+## Unreleased: recall ranking
+
+- `recall_facts` ranks a canonical fact first only when its similarity is within
+  0.02 of the best current match. Previously any canonical fact in the candidate
+  pool ranked ahead of every ordinary fact, even when it was barely related to
+  the query. Stored facts and similarity scores do not change.
+
 ## Unreleased: reliability
 
 - The recall cache now works for its full `CACHE_TTL`. Previously each recall

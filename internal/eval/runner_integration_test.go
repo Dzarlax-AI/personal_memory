@@ -111,7 +111,7 @@ func TestPublicV2DatasetLoads(t *testing.T) {
 		t.Fatal(err)
 	}
 	if dataset.SchemaVersion != LifecycleSchemaVersion ||
-		dataset.DatasetVersion != "2.0.0" ||
+		dataset.DatasetVersion != "2.1.0" ||
 		dataset.Embedding.Provider != "synthetic" ||
 		dataset.Embedding.ModelID != "personal-memory-golden-v2" ||
 		dataset.Embedding.ModelRevision != "2" ||
@@ -219,7 +219,7 @@ func TestPublicV2BaselineLoads(t *testing.T) {
 		t.Fatal(err)
 	}
 	if report.SchemaVersion != LifecycleSchemaVersion ||
-		report.DatasetVersion != "2.0.0" ||
+		report.DatasetVersion != "2.1.0" ||
 		!report.GatesPassed ||
 		report.Lifecycle == nil ||
 		report.Lifecycle.Aggregate.Checks == 0 ||
@@ -611,9 +611,9 @@ func TestLiveV3HybridLifecycleAuthorityUsesPoolBeforeTopK(t *testing.T) {
 					}
 					fmt.Fprintf(w, `{"result":{"points":[
 						{"id":43,"score":0.99,"payload":{"text":"PM-1427 alpha","lifecycle_state":"%s","canonical":false,"supersedes":[],"superseded_by":[]}},
-						{"id":44,"score":0.98,"payload":{"text":"PM-1427 beta","lifecycle_state":"%s","canonical":false,"supersedes":[],"superseded_by":[]}},
-						{"id":45,"score":0.97,"payload":{"text":"PM-1427 gamma","lifecycle_state":"%s","canonical":false,"supersedes":[],"superseded_by":[]}},
-						{"id":42,"score":0.1,"payload":{"text":"unrelated canonical","lifecycle_state":"current","canonical":true,"supersedes":[],"superseded_by":[]}}
+						{"id":44,"score":0.985,"payload":{"text":"PM-1427 beta","lifecycle_state":"%s","canonical":false,"supersedes":[],"superseded_by":[]}},
+						{"id":45,"score":0.98,"payload":{"text":"PM-1427 gamma","lifecycle_state":"%s","canonical":false,"supersedes":[],"superseded_by":[]}},
+						{"id":42,"score":0.975,"payload":{"text":"unrelated canonical","lifecycle_state":"current","canonical":true,"supersedes":[],"superseded_by":[]}}
 					]}}`, state, state, state)
 					return
 				}
@@ -672,7 +672,7 @@ func TestLiveV3HybridLifecyclePromotesCanonicalBeyondRankOneHundred(t *testing.T
 			points := make([]map[string]any, 0, 101)
 			for i := 0; i < 100; i++ {
 				points = append(points, map[string]any{
-					"id": 1000 + i, "score": .99 - float64(i)/1000,
+					"id": 1000 + i, "score": .99 - float64(i)/10000,
 					"payload": map[string]any{
 						"text": "PM-1427 lexical candidate", "lifecycle_state": "current",
 						"canonical": false, "supersedes": []any{}, "superseded_by": []any{},
@@ -680,7 +680,7 @@ func TestLiveV3HybridLifecyclePromotesCanonicalBeyondRankOneHundred(t *testing.T
 				})
 			}
 			points = append(points, map[string]any{
-				"id": 42, "score": .001,
+				"id": 42, "score": .975,
 				"payload": map[string]any{
 					"text": "unrelated canonical", "lifecycle_state": "current",
 					"canonical": true, "supersedes": []any{}, "superseded_by": []any{},
@@ -714,7 +714,7 @@ func TestLiveV3HybridLifecyclePromotesCanonicalBeyondRankOneHundred(t *testing.T
 		t.Fatalf("dense search limit = %d, want %d", searchLimit, retrieval.MaxCandidates)
 	}
 	results := report.Queries[0].Results
-	if len(results) != 3 || results[0].ID != "42" || results[0].Score != .001 {
+	if len(results) != 3 || results[0].ID != "42" || results[0].Score != .975 {
 		t.Fatalf("authority results = %+v", results)
 	}
 }
@@ -1018,7 +1018,7 @@ func TestLiveV2CurrentDemoteExpectationKeepsCurrentFilter(t *testing.T) {
 		}
 		_, _ = w.Write([]byte(`{"result":{"points":[
 			{"id":42,"score":0.9,"payload":{"text":"ordinary","lifecycle_state":"current","canonical":false}},
-			{"id":99,"score":0.7,"payload":{"text":"canonical","lifecycle_state":"current","canonical":true}}
+			{"id":99,"score":0.89,"payload":{"text":"canonical","lifecycle_state":"current","canonical":true}}
 		]}}`))
 	}))
 	defer server.Close()

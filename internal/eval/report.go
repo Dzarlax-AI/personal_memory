@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 
@@ -797,16 +798,31 @@ func validateLifecycleReport(report Report) error {
 				hasCanonicalCurrent = true
 			}
 		}
+		// Results are truncated and rounded, so the margin cannot be recomputed.
+		// A demotion is the evidence that a canonical fact was preferred, and it
+		// must then apply to every ordinary current candidate.
+		hasPreferredCanonical := hasCanonicalCurrent && slices.ContainsFunc(lifecycleReport.Candidates,
+			func(candidate LifecycleCandidateReport) bool { return candidate.Decision == PresentationDemote })
+		// In similarity order a canonical fact ranks first only when it is
+		// preferred. Hybrid order may put it first on lexical evidence alone.
+		if !hasPreferredCanonical && len(query.Results) > 0 &&
+			report.Configuration.RetrievalStrategy != RetrievalHybridRRF {
+			hasPreferredCanonical = slices.ContainsFunc(lifecycleReport.Candidates,
+				func(candidate LifecycleCandidateReport) bool {
+					return candidate.ID == query.Results[0].ID && candidate.Valid && !candidate.Expired &&
+						candidate.State == lifecycle.Current && candidate.Canonical
+				})
+		}
 		for _, candidate := range lifecycleReport.Candidates {
 			if err := validateLifecycleCandidateTuple(
-				query.ID, lifecycleReport.Intent, candidate, hasCanonicalCurrent,
+				query.ID, lifecycleReport.Intent, candidate, hasPreferredCanonical,
 			); err != nil {
 				return err
 			}
 			if lifecycleReport.Intent == QueryIntentCurrent &&
 				candidate.Valid && !candidate.Expired &&
 				candidate.State == lifecycle.Current && !candidate.Canonical &&
-				hasCanonicalCurrent {
+				hasPreferredCanonical {
 				canonicalChecks++
 			}
 		}
@@ -871,7 +887,7 @@ func validateLifecycleCandidateTuple(
 	queryID string,
 	intent QueryIntent,
 	candidate LifecycleCandidateReport,
-	hasCanonicalCurrent bool,
+	hasPreferredCanonical bool,
 ) error {
 	if !candidate.Decision.valid() {
 		return fmt.Errorf("query %q candidate %q has invalid decision", queryID, candidate.ID)
@@ -906,7 +922,7 @@ func validateLifecycleCandidateTuple(
 		}
 		view = lifecycle.View{Canonical: candidate.Canonical, Valid: false}
 	}
-	expected := decidePresentation(intent, view, candidate.Expired, hasCanonicalCurrent)
+	expected := decidePresentation(intent, view, candidate.Expired, hasPreferredCanonical)
 	if candidate.Decision != expected.Decision ||
 		!equalReasonCodes(candidate.ReasonCodes, expected.ReasonCodes) {
 		return fmt.Errorf("query %q candidate %q has inconsistent decision or reason codes", queryID, candidate.ID)

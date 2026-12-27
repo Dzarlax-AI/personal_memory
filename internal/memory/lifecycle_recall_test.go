@@ -60,7 +60,7 @@ func TestPresentLifecycleRecallCandidatesVisibilityAndEvidence(t *testing.T) {
 		{ID: "superseded", Score: .98, Payload: map[string]interface{}{"lifecycle_state": "superseded", "superseded_by": []interface{}{"current"}}},
 		{ID: "disputed", Score: .97, Payload: map[string]interface{}{"lifecycle_state": "disputed"}},
 		{ID: "ordinary", Score: .96, Payload: map[string]interface{}{"lifecycle_state": "current"}},
-		{ID: "canonical", Score: .70, Payload: map[string]interface{}{"lifecycle_state": "current", "canonical": true}},
+		{ID: "canonical", Score: .95, Payload: map[string]interface{}{"lifecycle_state": "current", "canonical": true}},
 		{ID: "legacy", Score: .60, Payload: map[string]interface{}{}},
 		{ID: "malformed", Score: 1, Payload: map[string]interface{}{"lifecycle_state": "current", "canonical": "yes"}},
 		{ID: "expired", Score: 1, Payload: map[string]interface{}{"lifecycle_state": "current", "valid_until": "2020-01-01"}},
@@ -144,6 +144,37 @@ func TestPresentLifecycleRecallCandidatesVisibilityAndEvidence(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPresentLifecycleRecallCandidatesDoesNotLiftDistantCanonical(t *testing.T) {
+	points := []qdrant.Point{
+		{ID: "expired", Score: .99, Payload: map[string]interface{}{"lifecycle_state": "current", "canonical": true, "valid_until": "2020-01-01"}},
+		{ID: "answer", Score: .70, Payload: map[string]interface{}{"lifecycle_state": "current"}},
+		{ID: "near", Score: .69, Payload: map[string]interface{}{"lifecycle_state": "current", "canonical": true}},
+		{ID: "ordinary", Score: .65, Payload: map[string]interface{}{"lifecycle_state": "current"}},
+		{ID: "far", Score: .60, Payload: map[string]interface{}{"lifecycle_state": "current", "canonical": true}},
+	}
+	order := func(got []lifecycleRecallCandidate) string {
+		ids := make([]string, len(got))
+		for i, candidate := range got {
+			ids[i] = candidate.point.ID
+		}
+		return strings.Join(ids, ",")
+	}
+	got := presentLifecycleRecallCandidates(points, LifecycleRecallOptions{}, time.Now())
+	if order(got) != "near,answer,ordinary,far" {
+		t.Fatalf("order = %s", order(got))
+	}
+	if got[1].Decision != LifecycleDecisionDemote || got[3].Decision != LifecycleDecisionInclude {
+		t.Fatalf("decisions = %#v", got)
+	}
+
+	// Without a close canonical fact nothing is demoted.
+	got = presentLifecycleRecallCandidates([]qdrant.Point{points[1], points[4]}, LifecycleRecallOptions{}, time.Now())
+	if order(got) != "answer,far" || got[0].Decision != LifecycleDecisionInclude ||
+		!reflect.DeepEqual(got[0].ReasonCodes, []LifecycleReasonCode{LifecycleReasonCurrentTruth}) {
+		t.Fatalf("got = %#v", got)
 	}
 }
 

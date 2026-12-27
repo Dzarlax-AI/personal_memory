@@ -82,7 +82,7 @@ func TestRecallFactsAppliesLifecycleVisibilityRankingAndFilter(t *testing.T) {
 				{"id":"33333333-3333-3333-3333-333333333333","score":0.99,"payload":{"text":"superseded","namespace":"projects","lifecycle_state":"superseded","superseded_by":["11111111-1111-1111-1111-111111111111"]}},
 				{"id":"22222222-2222-2222-2222-222222222222","score":0.90,"payload":{"text":"ordinary","namespace":"projects","lifecycle_state":"current"}},
 				{"id":"66666666-6666-6666-6666-666666666666","score":0.80,"payload":{"text":"legacy","namespace":"projects"}},
-				{"id":"11111111-1111-1111-1111-111111111111","score":0.70,"payload":{"text":"canonical","namespace":"projects","lifecycle_state":"current","canonical":true,"provenance":{"source":"user","reference":"decision-7"}}},
+				{"id":"11111111-1111-1111-1111-111111111111","score":0.885,"payload":{"text":"canonical","namespace":"projects","lifecycle_state":"current","canonical":true,"provenance":{"source":"user","reference":"decision-7"}}},
 				{"id":"44444444-4444-4444-4444-444444444444","score":0.95,"payload":{"text":"malformed","namespace":"projects","lifecycle_state":"current","canonical":"yes"}},
 				{"id":"55555555-5555-5555-5555-555555555555","score":0.96,"payload":{"text":"expired","namespace":"projects","lifecycle_state":"current","canonical":true,"valid_until":"2020-01-01"}}
 			]}}`))
@@ -139,7 +139,7 @@ func TestRecallFactsAppliesLifecycleVisibilityRankingAndFilter(t *testing.T) {
 	if canonicalAt < 0 || ordinaryAt < 0 || legacyAt < 0 || canonicalAt >= ordinaryAt || ordinaryAt >= legacyAt {
 		t.Fatalf("unexpected lifecycle order: %s", text)
 	}
-	for _, marker := range []string{"[0.700]", "[0.900]", "[0.800]", "state:current", "canonical", "legacy", "source:user", "reference:decision-7"} {
+	for _, marker := range []string{"[0.885]", "[0.900]", "[0.800]", "state:current", "canonical", "legacy", "source:user", "reference:decision-7"} {
 		if !strings.Contains(text, marker) {
 			t.Fatalf("missing %q in recall output: %s", marker, text)
 		}

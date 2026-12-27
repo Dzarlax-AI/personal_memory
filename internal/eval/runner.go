@@ -943,7 +943,7 @@ func normalizeFactResults(points []qdrant.Point, now time.Time) []RetrievedItem 
 		byID[point.ID] = point
 		candidates = append(candidates, lifecycle.Candidate{PointID: point.ID, Score: point.Score, View: view})
 	}
-	lifecycle.SortCandidates(candidates)
+	lifecycle.SortRecallCandidates(candidates, lifecycle.PreferredCanonical(candidates))
 	sorted := make([]qdrant.Point, 0, len(candidates))
 	for _, candidate := range candidates {
 		sorted = append(sorted, byID[candidate.PointID])

@@ -42,8 +42,9 @@ type Presentation struct {
 }
 
 // DecidePresentation applies the lifecycle presentation policy without
-// inspecting fact text, semantic scores, or query text.
-func DecidePresentation(intent PresentationIntent, view View, expired, hasCanonicalCurrent bool) Presentation {
+// inspecting fact text, semantic scores, or query text. hasPreferredCanonical
+// reports whether PreferredCanonical selected any fact in the result.
+func DecidePresentation(intent PresentationIntent, view View, expired, hasPreferredCanonical bool) Presentation {
 	if !view.Valid {
 		return presentation(PresentationSuppress, PresentationReasonInvalidLifecycle)
 	}
@@ -54,7 +55,7 @@ func DecidePresentation(intent PresentationIntent, view View, expired, hasCanoni
 	if intent == PresentationIntentCurrent {
 		switch view.State {
 		case Current:
-			if !view.Canonical && hasCanonicalCurrent {
+			if !view.Canonical && hasPreferredCanonical {
 				return presentation(PresentationDemote, PresentationReasonCanonicalPreference)
 			}
 			return presentation(PresentationInclude, PresentationReasonCurrentTruth)

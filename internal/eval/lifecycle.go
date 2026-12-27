@@ -252,7 +252,7 @@ func presentFactCandidatesWithOrder(query Query, points []qdrant.Point, now time
 	}
 	parsed := make(map[string]parsedCandidate, len(points))
 	ordered := make([]lifecycle.Candidate, 0, len(points))
-	hasCanonicalCurrent := false
+	eligible := make([]lifecycle.Candidate, 0, len(points))
 	for index, point := range points {
 		view, _ := lifecycle.Parse(point.Payload, point.ID)
 		expired := factExpiredAt(point.Payload, reference)
@@ -262,11 +262,14 @@ func presentFactCandidatesWithOrder(query Query, points []qdrant.Point, now time
 			score = float64(len(points) - index)
 		}
 		ordered = append(ordered, lifecycle.Candidate{PointID: point.ID, Score: score, View: view})
-		if view.Valid && !expired && view.State == lifecycle.Current && view.Canonical {
-			hasCanonicalCurrent = true
+		// The margin compares similarity even when the hybrid order replaces scores.
+		if view.Valid && !expired {
+			eligible = append(eligible, lifecycle.Candidate{PointID: point.ID, Score: point.Score, View: view})
 		}
 	}
-	lifecycle.SortCandidates(ordered)
+	preferred := lifecycle.PreferredCanonical(eligible)
+	hasPreferredCanonical := len(preferred) > 0
+	lifecycle.SortRecallCandidates(ordered, preferred)
 
 	output := presentedFacts{report: QueryLifecycleReport{
 		Intent: query.EffectiveIntent(),
@@ -274,12 +277,12 @@ func presentFactCandidatesWithOrder(query Query, points []qdrant.Point, now time
 	}}
 	for _, candidate := range ordered {
 		value := parsed[candidate.PointID]
-		evidence := decidePresentation(query.EffectiveIntent(), value.view, value.expired, hasCanonicalCurrent)
+		evidence := decidePresentation(query.EffectiveIntent(), value.view, value.expired, hasPreferredCanonical)
 		evidence.ID = candidate.PointID
 		output.report.Candidates = append(output.report.Candidates, evidence)
 		if query.EffectiveIntent() == QueryIntentCurrent &&
 			value.view.Valid && !value.expired && value.view.State == lifecycle.Current &&
-			!value.view.Canonical && hasCanonicalCurrent {
+			!value.view.Canonical && hasPreferredCanonical {
 			output.canonical.CanonicalPreferenceChecks++
 			if evidence.Decision != PresentationDemote ||
 				!equalReasonCodes(evidence.ReasonCodes, []LifecycleReasonCode{ReasonCanonicalPreference}) {
@@ -298,7 +301,7 @@ func presentFactCandidatesWithOrder(query Query, points []qdrant.Point, now time
 	return output
 }
 
-func decidePresentation(intent QueryIntent, view lifecycle.View, expired, hasCanonicalCurrent bool) LifecycleCandidateReport {
+func decidePresentation(intent QueryIntent, view lifecycle.View, expired, hasPreferredCanonical bool) LifecycleCandidateReport {
 	result := LifecycleCandidateReport{
 		State: view.State, Canonical: view.Canonical, Expired: expired, Valid: view.Valid,
 	}
@@ -306,7 +309,7 @@ func decidePresentation(intent QueryIntent, view lifecycle.View, expired, hasCan
 	if intent == QueryIntentCurrent {
 		sharedIntent = lifecycle.PresentationIntentCurrent
 	}
-	presentation := lifecycle.DecidePresentation(sharedIntent, view, expired, hasCanonicalCurrent)
+	presentation := lifecycle.DecidePresentation(sharedIntent, view, expired, hasPreferredCanonical)
 	result.Decision = PresentationDecision(presentation.Decision)
 	result.ReasonCodes = make([]LifecycleReasonCode, len(presentation.ReasonCodes))
 	for index, reason := range presentation.ReasonCodes {

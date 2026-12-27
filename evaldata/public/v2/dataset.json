@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "dataset_version": "2.0.0",
+  "dataset_version": "2.1.0",
   "embedding": {
     "provider": "synthetic",
     "model_id": "personal-memory-golden-v2",
@@ -193,7 +193,7 @@
     },
     {
       "id": "55000000-0000-4000-8000-000000000001",
-      "vector": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.95, 0, 0, 0.3122499],
+      "vector": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.99, 0, 0, 0.14106736],
       "payload": {
         "text": "The canonical synthetic region is north.",
         "namespace": "projects",
@@ -212,7 +212,7 @@
     },
     {
       "id": "56000000-0000-4000-8000-000000000001",
-      "vector": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.9, 0, 0.4358899],
+      "vector": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.98, 0, 0.19899749],
       "payload": {
         "text": "The synthetic lifecycle control candidate is current.",
         "namespace": "projects",
