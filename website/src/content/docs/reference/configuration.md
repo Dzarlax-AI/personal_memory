@@ -35,10 +35,7 @@ provider and requires permission for that data; there is no provider fallback.
 Nonlegacy memory bindings require explicit `dedup`, `related`, `mutation`, and
 `viz` thresholds and a calibration `basis`. Nonlegacy hierarchical RAG requires
 `folder_threshold`. The binding thresholds override the corresponding legacy
-threshold variables. When the best match scores below the optional
-`weak_match` threshold, `recall_facts` still returns the facts and adds
-`weak_match: true`. Omit it to keep the previous behavior. Calibrate it
-for each model, because similarity scales differ. Provider/model/input-profile/dimension changes require
+threshold variables. Provider/model/input-profile/dimension changes require
 matching new collections and an explicit migration; startup refuses an identity
 mismatch. See the [configuration examples and migration procedure](https://github.com/Dzarlax-AI/personal_memory/blob/main/docs/examples/embedding-backends/README.md).
 
