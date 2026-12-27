@@ -388,7 +388,9 @@ func TestAIWriteFallbacksAndEgressRefusal(t *testing.T) {
 }
 func TestAIWriteDuplicateRemainsDuplicate(t *testing.T) {
 	cfg := aiTestConfig(t, "on", "off")
-	b := &aiTestBackend{points: []qdrant.Point{aiPoint("1", .99, "", false)}}
+	point := aiPoint("1", .99, "", false)
+	point.Payload["text"] = "synthetic duplicate."
+	b := &aiTestBackend{points: []qdrant.Point{point}}
 	s := newAIServer(t, b)
 	p := &fakeAIProvider{}
 	if err := configureAIForTest(t, s, context.Background(), cfg, p, nil); err != nil {

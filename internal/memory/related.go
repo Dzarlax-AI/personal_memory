@@ -2,6 +2,9 @@ package memory
 
 import (
 	"math"
+	"slices"
+	"strings"
+	"unicode"
 
 	"github.com/Dzarlax-AI/personal-memory/internal/memory/lifecycle"
 	"github.com/Dzarlax-AI/personal-memory/internal/qdrant"
@@ -26,7 +29,11 @@ type RelatedFactCandidate struct {
 // A valid superseded fact is the only high-scoring lifecycle classification
 // that does not block a write. It remains related feedback only when it also
 // meets related visibility rules, including not being expired.
-func selectRelatedCandidates(points []qdrant.Point, relatedLow, dedupThreshold float64, limit int) (*RelatedFactCandidate, []RelatedFactCandidate) {
+//
+// newFact is the text about to be written. Embeddings barely notice a changed
+// version, date, or amount, so a fact whose numbers differ is related feedback
+// rather than a duplicate. Leave newFact empty when no fact is being written.
+func selectRelatedCandidates(newFact string, points []qdrant.Point, relatedLow, dedupThreshold float64, limit int) (*RelatedFactCandidate, []RelatedFactCandidate) {
 	var duplicate *RelatedFactCandidate
 	relatedPoints := make([]qdrant.Point, 0, len(points))
 
@@ -35,7 +42,8 @@ func selectRelatedCandidates(points []qdrant.Point, relatedLow, dedupThreshold f
 			continue
 		}
 		view := lifecycleView(point.ID, point.Payload)
-		if point.Score >= dedupThreshold && (!view.Valid || view.State != lifecycle.Superseded) {
+		if point.Score >= dedupThreshold && (!view.Valid || view.State != lifecycle.Superseded) &&
+			(newFact == "" || sameNumbers(newFact, relatedCandidateString(point.Payload, "text"))) {
 			if duplicate == nil || point.Score > duplicate.Score {
 				candidate := projectRelatedFactCandidate(point, view)
 				duplicate = &candidate
@@ -61,6 +69,17 @@ func selectRelatedCandidates(points []qdrant.Point, relatedLow, dedupThreshold f
 		related = append(related, projectRelatedFactCandidate(candidate.point, candidate.view))
 	}
 	return duplicate, related
+}
+
+// sameNumbers compares the digit groups of two texts in order. Different
+// formatting of one value counts as different: storing a near-copy is safer than
+// silently dropping a changed fact.
+func sameNumbers(left, right string) bool {
+	return slices.Equal(digitGroups(left), digitGroups(right))
+}
+
+func digitGroups(text string) []string {
+	return strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsDigit(r) })
 }
 
 func projectRelatedFactCandidate(point qdrant.Point, view lifecycle.View) RelatedFactCandidate {

@@ -882,7 +882,7 @@ func (s *Server) storeFact(ctx context.Context, req mcp.CallToolRequest) (*mcp.C
 		slog.Warn("dedup search failed", "error", dedupErr)
 	} else {
 		dedupCandidates = activeSearchPoints(dedupCandidates)
-		duplicate, _ = selectRelatedCandidates(dedupCandidates, s.relatedFactLow, s.dedupThreshold, relatedFactResultLimit)
+		duplicate, _ = selectRelatedCandidates(fact, dedupCandidates, s.relatedFactLow, s.dedupThreshold, relatedFactResultLimit)
 		if duplicate == nil && len(dedupCandidates) == dedupLimit {
 			return mcp.NewToolResultError("duplicate preflight inconclusive; candidate limit reached"), nil
 		}
@@ -896,7 +896,7 @@ func (s *Server) storeFact(ctx context.Context, req mcp.CallToolRequest) (*mcp.C
 	} else {
 		relatedCandidates = activeSearchPoints(relatedCandidates)
 		var relatedDuplicate *RelatedFactCandidate
-		relatedDuplicate, relatedFacts = selectRelatedCandidates(relatedCandidates, s.relatedFactLow, s.dedupThreshold, relatedFactResultLimit)
+		relatedDuplicate, relatedFacts = selectRelatedCandidates(fact, relatedCandidates, s.relatedFactLow, s.dedupThreshold, relatedFactResultLimit)
 		if duplicate == nil {
 			duplicate = relatedDuplicate
 		}
@@ -1677,7 +1677,7 @@ func (s *Server) importFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp
 			)
 			if searchErr == nil {
 				existing = activeSearchPoints(existing)
-				duplicate, _ := selectRelatedCandidates(existing, s.relatedFactLow, s.dedupThreshold, relatedFactResultLimit)
+				duplicate, _ := selectRelatedCandidates(candidate.text, existing, s.relatedFactLow, s.dedupThreshold, relatedFactResultLimit)
 				if duplicate != nil {
 					outcome.Status = "duplicate"
 					outcome.Message = "semantic duplicate blocks import"
@@ -1792,7 +1792,7 @@ func (s *Server) findRelated(ctx context.Context, req mcp.CallToolRequest) (*mcp
 	}
 	results = activeSearchPoints(results)
 
-	_, relatedFacts := selectRelatedCandidates(results, s.relatedFactLow, s.dedupThreshold, limit)
+	_, relatedFacts := selectRelatedCandidates("", results, s.relatedFactLow, s.dedupThreshold, limit)
 	structured := FindRelatedResult{RelatedFacts: relatedFacts, Count: len(relatedFacts)}
 	return mcp.NewToolResultStructured(structured, formatFindRelatedResult(structured)), nil
 }

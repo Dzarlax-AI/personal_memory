@@ -41,7 +41,9 @@ func TestAIWriteAdmissionBypassesBeforeQueueAndBudget(t *testing.T) {
 				case "mismatch":
 					args["subject_scope"] = "non_project"
 				case "duplicate":
-					b.points = []qdrant.Point{aiPoint("1", .99, "", false)}
+					point := aiPoint("1", .99, "", false)
+					point.Payload["text"] = "synthetic scoped claim"
+					b.points = []qdrant.Point{point}
 				case "forbidden-catalog":
 					cfg.Egress.AllowedProjectTags = []string{"alpha"}
 				case "forbidden-origin":

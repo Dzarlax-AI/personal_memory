@@ -15,6 +15,13 @@ description: Unreleased context-correctness improvements and upgrade notes.
   recall behaves as before. Older versions reject a profiles file that contains
   `no_match`, so remove it before rolling back.
 
+## Unreleased: duplicate detection
+
+- `store_fact` and `import_facts` no longer reject a fact as a duplicate when its
+  numbers differ from the stored one, for example a new version, date, or amount.
+  The stored fact is returned in `related_facts` instead. The same value written
+  in another format, such as `1,000` and `1000`, also counts as different.
+
 ## Unreleased: reliability
 
 - The recall cache now works for its full `CACHE_TTL`. Previously each recall
