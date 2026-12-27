@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -106,6 +107,36 @@ func TestRunSchedulesFromExistingSnapshots(t *testing.T) {
 				t.Fatalf("startup snapshot = %v (extra %d), want %v", got, len(created), tt.want)
 			}
 		})
+	}
+}
+
+func TestRunBacksUpWhenSnapshotListStaysBroken(t *testing.T) {
+	var lists atomic.Int64
+	created := make(chan int, 100)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			created <- int(lists.Load())
+			_, _ = w.Write([]byte(`{"status":"ok","result":{"name":"new"}}`))
+			return
+		}
+		lists.Add(1)
+		http.Error(w, "down", http.StatusServiceUnavailable)
+	}))
+	defer ts.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		NewLoop(qdrant.NewClient(ts.URL, "memory"), 10*time.Millisecond, 7).Run(ctx)
+	}()
+	defer func() { cancel(); <-done }()
+	select {
+	case attempts := <-created:
+		if attempts != maxListFailures {
+			t.Fatalf("snapshot created after %d list attempts, want %d", attempts, maxListFailures)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("broken snapshot list blocked backup creation")
 	}
 }
 

@@ -11,6 +11,10 @@ import (
 	"github.com/Dzarlax-AI/personal-memory/internal/qdrant"
 )
 
+// maxListFailures bounds how often the startup age lookup is retried. The age only
+// avoids a redundant snapshot, so an unreadable list must not block backups.
+const maxListFailures = 3
+
 // maxRetryDelay bounds how long a failed backup waits for its next attempt.
 const maxRetryDelay = 15 * time.Minute
 
@@ -38,7 +42,7 @@ func (l *Loop) Run(ctx context.Context) {
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 
-	scheduled := false
+	scheduled, listFailures := false, 0
 	for {
 		select {
 		case <-ctx.Done():
@@ -49,9 +53,13 @@ func (l *Loop) Run(ctx context.Context) {
 		if !scheduled {
 			wait, err := l.untilDue(ctx)
 			if err != nil {
-				slog.Error("backup: list existing snapshots failed", "error", err)
-				timer.Reset(l.retryDelay())
-				continue
+				listFailures++
+				slog.Error("backup: list existing snapshots failed", "attempt", listFailures, "error", err)
+				if listFailures < maxListFailures {
+					timer.Reset(l.retryDelay())
+					continue
+				}
+				slog.Warn("backup: snapshot age unknown; creating a snapshot anyway")
 			}
 			scheduled = true
 			if wait > 0 {

@@ -2,12 +2,16 @@ package memory
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Dzarlax-AI/personal-memory/internal/memory/lifecycle"
 	"github.com/Dzarlax-AI/personal-memory/internal/qdrant"
 )
+
+const relinkUndoTimeout = 10 * time.Second
 
 var relationshipFields = []string{"supersedes", "superseded_by"}
 
@@ -19,8 +23,9 @@ var relinkPayloadFields = []string{
 }
 
 type relinkMutation struct {
-	pointID string
-	set     map[string]interface{}
+	pointID  string
+	set      map[string]interface{}
+	original map[string]interface{} // previous values of the keys in set
 }
 
 type relinkPlan struct {
@@ -93,9 +98,11 @@ func planRelink(references []qdrant.ScrollPoint, oldID, newID string) relinkPlan
 	var plan relinkPlan
 	for _, point := range references {
 		set := make(map[string]interface{}, len(relationshipFields))
+		original := make(map[string]interface{}, len(relationshipFields))
 		for _, field := range relationshipFields {
 			if ids, changed := replaceRelationshipID(point.Payload[field], oldID, newID); changed {
 				set[field] = ids
+				original[field] = point.Payload[field]
 			}
 		}
 		if len(set) == 0 {
@@ -105,7 +112,7 @@ func planRelink(references []qdrant.ScrollPoint, oldID, newID string) relinkPlan
 			plan.quarantined = append(plan.quarantined, point.ID)
 			continue
 		}
-		plan.mutations = append(plan.mutations, relinkMutation{pointID: point.ID, set: set})
+		plan.mutations = append(plan.mutations, relinkMutation{pointID: point.ID, set: set, original: original})
 	}
 	return plan
 }
@@ -136,12 +143,35 @@ func replaceRelationshipID(raw interface{}, oldID, newID string) ([]interface{},
 	return result, changed
 }
 
-// applyRelink is idempotent: repeating it after a partial failure converges.
-func (s *Server) applyRelink(ctx context.Context, plan relinkPlan) error {
-	for _, mutation := range plan.mutations {
+// applyRelink returns how many mutations were attempted. On failure that count
+// includes the failed one, whose outcome is unknown.
+func (s *Server) applyRelink(ctx context.Context, plan relinkPlan) (attempted int, err error) {
+	for i, mutation := range plan.mutations {
 		if err := s.qdrant.ReplaceLifecyclePayload(ctx, mutation.pointID, mutation.set, nil); err != nil {
-			return fmt.Errorf("relink fact %s: %w", mutation.pointID, err)
+			return i + 1, fmt.Errorf("relink fact %s: %w", mutation.pointID, err)
 		}
+	}
+	return len(plan.mutations), nil
+}
+
+// undoUpdate restores the attempted relationships and then removes the new
+// point. The new point is removed only once nothing can still reference it. The
+// caller holds the namespace locks and created newID itself, so neither step can
+// overwrite another writer's change. It outlives a cancelled request.
+func (s *Server) undoUpdate(ctx context.Context, plan relinkPlan, attempted int, newID string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), relinkUndoTimeout)
+	defer cancel()
+	var failures []error
+	for _, mutation := range plan.mutations[:attempted] {
+		if err := s.qdrant.ReplaceLifecyclePayload(ctx, mutation.pointID, mutation.original, nil); err != nil {
+			failures = append(failures, fmt.Errorf("restore fact %s: %w", mutation.pointID, err))
+		}
+	}
+	if len(failures) > 0 {
+		return errors.Join(failures...)
+	}
+	if err := s.qdrant.Delete(ctx, []string{newID}); err != nil {
+		return fmt.Errorf("remove new fact %s: %w", newID, err)
 	}
 	return nil
 }

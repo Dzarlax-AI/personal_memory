@@ -16,6 +16,7 @@ import (
 	"github.com/Dzarlax-AI/personal-memory/internal/config"
 	"github.com/Dzarlax-AI/personal-memory/internal/middleware"
 	"github.com/Dzarlax-AI/personal-memory/internal/oauth"
+	"github.com/Dzarlax-AI/personal-memory/internal/qdrant"
 	"github.com/go-chi/chi/v5"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
@@ -452,5 +453,20 @@ func TestVizMountProtectsBarePathAndDescendants(t *testing.T) {
 			t.Errorf("%s with both factors status=%d called=%t", path, rec.Code, called)
 		}
 		called = false
+	}
+}
+
+func TestReadinessRejectsMissingMemoryCollection(t *testing.T) {
+	for status, want := range map[int]int{http.StatusNotFound: http.StatusServiceUnavailable, http.StatusOK: http.StatusOK} {
+		qs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`{"status":"ok","result":{"points_count":1,"config":{"params":{"vectors":{"size":2,"distance":"Cosine"}}}}}`))
+		}))
+		rec := httptest.NewRecorder()
+		newReadinessHandler(qdrant.NewClient(qs.URL, "memory"), nil).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ready", nil))
+		qs.Close()
+		if rec.Code != want {
+			t.Errorf("collection status %d: ready status = %d, want %d: %s", status, rec.Code, want, rec.Body)
+		}
 	}
 }

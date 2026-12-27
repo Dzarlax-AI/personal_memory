@@ -1312,12 +1312,17 @@ func (s *Server) updateFact(ctx context.Context, req mcp.CallToolRequest) (*mcp.
 	if old.ID != newID {
 		// Move references before deleting the old point, so a failure never
 		// leaves a relationship pointing at a missing fact.
-		if err := s.applyRelink(ctx, relink); err != nil {
-			slog.Warn("relink related facts after update failed; old point kept",
-				"old_point_id", old.ID, "new_point_id", newID, "error", err)
+		if attempted, err := s.applyRelink(ctx, relink); err != nil {
+			undoErr := s.undoUpdate(ctx, relink, attempted, newID)
+			slog.Warn("relink related facts after update failed",
+				"old_point_id", old.ID, "new_point_id", newID, "error", err, "undo_error", undoErr)
+			if undoErr != nil {
+				return mcp.NewToolResultError(fmt.Sprintf(
+					"relinking related facts failed and could not be fully undone. Facts %s (old) and %s (new) were both kept; related facts may reference either, so delete neither until those relationships are repaired: %v; %v",
+					old.ID, newID, err, undoErr)), nil
+			}
 			return mcp.NewToolResultError(fmt.Sprintf(
-				"updated fact stored as %s, but relinking related facts failed; old fact %s was kept. Delete %s by point_id and retry the same update: %v",
-				newID, old.ID, newID, err)), nil
+				"relinking related facts failed; the update was undone and fact %s is unchanged. Retry the same update: %v", old.ID, err)), nil
 		}
 		if err := s.qdrant.Delete(ctx, []string{old.ID}); err != nil {
 			slog.Warn(

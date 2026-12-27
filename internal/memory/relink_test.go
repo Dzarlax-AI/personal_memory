@@ -21,7 +21,7 @@ import (
 type relinkStore struct {
 	mu        sync.Mutex
 	points    map[string]map[string]interface{}
-	failBatch map[string]bool
+	failBatch map[string]int
 	failFind  bool
 	onScroll  func(call int, points map[string]map[string]interface{})
 	scrolls   int
@@ -103,7 +103,8 @@ func (s *relinkStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		set := body.Operations[0].SetPayload
-		if s.failBatch[set.Points[0]] {
+		if s.failBatch[set.Points[0]] > 0 {
+			s.failBatch[set.Points[0]]--
 			http.Error(w, "down", http.StatusServiceUnavailable)
 			return
 		}
@@ -114,6 +115,15 @@ func (s *relinkStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "unexpected "+r.Method+" "+r.URL.Path, http.StatusBadRequest)
 	}
+}
+
+func (s *relinkStore) snapshot(t *testing.T) string {
+	t.Helper()
+	encoded, err := json.Marshal(s.points)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(encoded)
 }
 
 const (
@@ -127,7 +137,7 @@ func newRelinkServer(t *testing.T) (*Server, *relinkStore, string) {
 	t.Helper()
 	target := PointID("projects", "text")
 	ids := func(values ...interface{}) []interface{} { return values }
-	store := &relinkStore{failBatch: map[string]bool{}, points: map[string]map[string]interface{}{
+	store := &relinkStore{failBatch: map[string]int{}, points: map[string]map[string]interface{}{
 		target:      {"text": "text", "namespace": "projects", "lifecycle_state": "historical", "supersedes": ids(relinkOlder)},
 		relinkOlder: {"text": "older", "namespace": "projects", "recall_count": float64(3), "lifecycle_state": "superseded", "superseded_by": ids(relinkOther, target)},
 		relinkNewer: {"text": "newer", "namespace": "work", "lifecycle_state": "current", "supersedes": ids(target)},
@@ -188,32 +198,36 @@ func TestUpdateFactLeavesQuarantinedReferenceAndReportsIt(t *testing.T) {
 	}
 }
 
-func TestUpdateFactRelinkFailureKeepsOldFactAndRetryConverges(t *testing.T) {
+func TestUpdateFactRelinkFailureIsUndone(t *testing.T) {
 	s, store, target := newRelinkServer(t)
-	store.failBatch[relinkNewer] = true
+	before := store.snapshot(t)
+	store.failBatch[relinkNewer] = 1
 	text, failed := updateText(t, s, target, "text, edited")
-	updated := PointID("projects", "text, edited")
-	if !failed || !strings.Contains(text, target) || !strings.Contains(text, updated) {
+	if !failed || !strings.Contains(text, "undone") {
 		t.Fatalf("update result: %s", text)
 	}
-	if _, exists := store.points[target]; !exists {
-		t.Fatal("old fact was deleted although a relationship still needs it")
-	}
-
-	// Follow the instructions in the error.
-	store.failBatch = nil
-	result, err := s.deleteFact(context.Background(), toolRequest(map[string]interface{}{"point_id": updated}))
-	if err != nil || result.IsError {
-		t.Fatalf("delete new point: %v %v", result, err)
+	if after := store.snapshot(t); after != before {
+		t.Fatalf("failed update left changes:\nbefore %s\nafter  %s", before, after)
 	}
 	if text, failed := updateText(t, s, target, "text, edited"); failed {
 		t.Fatalf("retry failed: %s", text)
 	}
-	for id, field := range map[string]string{relinkOlder: "superseded_by", relinkNewer: "supersedes"} {
-		for _, value := range store.points[id][field].([]interface{}) {
-			if value == target {
-				t.Fatalf("%s still references the deleted fact", id)
-			}
+	if strings.Contains(store.snapshot(t), target) {
+		t.Fatal("a relationship still references the replaced fact")
+	}
+}
+
+func TestUpdateFactKeepsBothFactsWhenUndoFails(t *testing.T) {
+	s, store, target := newRelinkServer(t)
+	store.failBatch[relinkNewer] = 2 // the relink and its restore
+	text, failed := updateText(t, s, target, "text, edited")
+	updated := PointID("projects", "text, edited")
+	if !failed || !strings.Contains(text, "delete neither") {
+		t.Fatalf("update result: %s", text)
+	}
+	for _, id := range []string{target, updated} {
+		if _, exists := store.points[id]; !exists {
+			t.Fatalf("fact %s was deleted while it may still be referenced", id)
 		}
 	}
 }

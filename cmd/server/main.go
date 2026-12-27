@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -358,7 +359,10 @@ func registerMemoryRoutes(r chi.Router, handler http.Handler) {
 func newReadinessHandler(qc *qdrant.Client, embedder embeddings.Embedder) *readiness.Handler {
 	return readiness.NewHandler(
 		readiness.Check{Name: "qdrant", Run: func(ctx context.Context) error {
-			_, err := qc.CollectionInfo(ctx)
+			info, err := qc.CollectionInfo(ctx)
+			if err == nil && !info.Exists {
+				return errors.New("memory collection does not exist")
+			}
 			return err
 		}},
 		readiness.Check{Name: "embeddings", Run: func(ctx context.Context) error {

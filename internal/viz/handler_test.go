@@ -2007,7 +2007,8 @@ func TestUpdateFactTagsRunsInsideFactMutator(t *testing.T) {
 		name          string
 		deletedInLock bool
 		want          int
-	}{{"updated", false, http.StatusOK}, {"fact replaced concurrently", true, http.StatusConflict}} {
+		wantWrites    int
+	}{{"updated", false, http.StatusOK, 1}, {"fact replaced concurrently", true, http.StatusConflict, 0}} {
 		t.Run(tt.name, func(t *testing.T) {
 			inside, deleted, writes := false, false, 0
 			qs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -2038,7 +2039,7 @@ func TestUpdateFactTagsRunsInsideFactMutator(t *testing.T) {
 			req.Header.Set("X-Viz-Action", "update-tags")
 			rr := httptest.NewRecorder()
 			h.Router().ServeHTTP(rr, req)
-			if rr.Code != tt.want || (writes == 1) == tt.deletedInLock {
+			if rr.Code != tt.want || writes != tt.wantWrites {
 				t.Fatalf("status=%d writes=%d body=%s", rr.Code, writes, rr.Body)
 			}
 		})
