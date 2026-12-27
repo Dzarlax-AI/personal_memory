@@ -11,8 +11,9 @@ Compare the Qdrant version in your current Compose file with the new one. Releas
 If it changes, do this first, while the old version is still running:
 
 1. Stop `memory-mcp`, create a snapshot of every collection, and copy the snapshots out of the container. They are the only way back to the old version.
-2. Upgrade one minor version at a time, as Qdrant recommends: run `memory-qdrant` on `qdrant/qdrant:v1.18.3`, then `v1.19.2`. Wait until every collection is `green` before each next step.
-3. Continue with the new Compose file, which starts 1.20.0.
+2. Keep the unmodified Compose file: `cp compose.yaml compose.previous.yaml`.
+3. Upgrade one minor version at a time, as Qdrant recommends: run `memory-qdrant` on `qdrant/qdrant:v1.18.3`, then `v1.19.2`. Wait until every collection is `green` before each next step.
+4. Continue below with the new Compose file, which starts 1.20.0. Skip its first `cp` command, because `compose.previous.yaml` already holds the original file.
 
 ### Replace the Compose file
 
@@ -37,9 +38,7 @@ curl -fsS http://127.0.0.1:8000/health
 
 ### Roll back
 
-If both Compose files pin the same Qdrant version, restore `compose.previous.yaml`, pull its pinned images, and repeat the same staged start. Named volumes remain in place.
-
-If the Qdrant version changed, do not start the old version on the upgraded volume. Start it with a new, empty volume and restore the snapshots from the preparation step. To roll back only the application, keep the new Qdrant image and change just the `memory-mcp` image.
+Use these commands only if both Compose files pin the same Qdrant version. Restore `compose.previous.yaml`, pull its pinned images, and repeat the same staged start. Named volumes remain in place.
 
 ```bash
 mv compose.previous.yaml compose.yaml
@@ -47,6 +46,8 @@ docker compose pull
 docker compose up -d memory-qdrant memory-embeddings
 docker compose up -d --wait --wait-timeout 120 memory-mcp
 ```
+
+If the Qdrant version changed, do not run the commands above and do not start the old version on the upgraded volume. Start it with a new, empty volume and restore the snapshots from the preparation step. To roll back only the application, keep the new Qdrant image and change just the `memory-mcp` image.
 
 Stop if a release declares a data migration or embedding identity changes. Such a release needs a separate migration and rollback contract; deleting volumes is not rollback.
 

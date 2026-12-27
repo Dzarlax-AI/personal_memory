@@ -227,6 +227,7 @@ func TestCancellationCannotReachAnotherClient(t *testing.T) {
 		{"Access to modern", "/memory", modernCall, modern, "/memory/oauth", legacyCancel, nil, "finished"},
 		{"todoist", "/todoist", modernCall, modern, "/todoist", modernCancel, modernNote, "finished"},
 		{"another session", "/memory", legacyCall, withSession(nil, session), "/memory", legacyCancel, withSession(nil, otherSession), "finished"},
+		{"own session with an older version in _meta", "/memory", legacyCall, withSession(nil, session), "/memory", `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1,"_meta":{"io.modelcontextprotocol/protocolVersion":"2025-11-25"}}}`, withSession(nil, session), "cancelled"},
 		{"own session", "/memory", legacyCall, withSession(nil, session), "/memory", legacyCancel, withSession(nil, session), "cancelled"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

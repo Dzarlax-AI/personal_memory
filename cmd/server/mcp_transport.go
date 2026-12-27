@@ -30,8 +30,10 @@ func newMCPTransport(srv *server.MCPServer, authenticated bool, opts ...server.S
 
 // ServeHTTP drops cancellations that carry no session. mcp-go finds the request
 // to cancel by session and request ID, so without a session a cancellation would
-// hit any other client's request with the same ID. Such clients cancel by
-// closing the response stream, which still works.
+// hit any other client's request with the same ID. Stateless 2026-07-28 clients
+// cancel by closing the response stream, which still works. Older clients on the
+// session-less Access route lose explicit cancellation: their calls run to the
+// end, which is safer than cancelling someone else's.
 func (t *mcpTransport) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost && r.Body != nil {
 		body, err := io.ReadAll(r.Body)
@@ -61,10 +63,18 @@ func isSessionlessCancellation(header http.Header, body []byte) bool {
 	if message.Method != "notifications/cancelled" {
 		return false
 	}
+	if header.Get(server.HeaderKeySessionID) == "" || mcp.IsModernProtocol(header.Get(mcp.HeaderProtocolVersion)) {
+		return true
+	}
 	// The stateless protocol ignores a session header even when one is sent.
-	_, stateless := message.Params.Meta["io.modelcontextprotocol/protocolVersion"]
-	return stateless || header.Get(server.HeaderKeySessionID) == "" ||
-		header.Get(server.HeaderKeyProtocolVersion) >= mcp.ProtocolVersion20260728
+	// As in mcp-go, only a known older version in _meta means a session client.
+	raw, declared := message.Params.Meta[mcp.MetaKeyProtocolVersion]
+	if !declared {
+		return false
+	}
+	var version string
+	_ = json.Unmarshal(raw, &version)
+	return !mcp.IsValidProtocolVersion(version) || mcp.IsModernProtocol(version)
 }
 
 type failingReader struct{ err error }
