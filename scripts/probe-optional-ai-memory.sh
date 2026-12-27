@@ -11,7 +11,7 @@ cleanup() {
 }
 trap cleanup EXIT HUP INT TERM
 # Existing pinned Qdrant image only; this command performs no image download.
-image=sha256:f1c7272cdac52b38c1a0e89313922d940ba50afd90d593a1605dbbc214e66ffb
+image=sha256:9bfc89f9914fc14876a88c05270685921a55b8877b254a98bcc1cc2f0a424cd2
 docker image inspect "$image" >/dev/null
 mkdir -p eval-results/optional-ai-memory-v2/release-preparation
 go build -o "$scratch/server" ./cmd/server

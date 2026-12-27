@@ -7,6 +7,7 @@ import (
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
+	"github.com/mark3labs/mcp-go/server/servertest"
 	"os"
 	"testing"
 	"time"
@@ -26,7 +27,7 @@ func TestControlledContextEmptyInstallProtocol(t *testing.T) {
 	}
 	ms := server.NewMCPServer("isolated-memory", "1", server.WithToolCapabilities(true))
 	s.RegisterTools(ms)
-	hs := server.NewTestStreamableHTTPServer(ms)
+	hs := servertest.NewTestStreamableHTTPServer(ms)
 	defer hs.Close()
 	c, err := client.NewStreamableHttpClient(hs.URL)
 	if err != nil {

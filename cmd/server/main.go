@@ -212,9 +212,12 @@ func main() {
 	// Native API key/OAuth clients and Access clients use separate route handlers.
 	// The native transport retains its existing session behavior; the Access
 	// transport is stateless and authenticates every request from its assertion.
-	nativeMemory := http.Handler(mcpEndpointHandler(server.NewStreamableHTTPServer(mcpMemory)))
+	authRequired := memoryAuthRequired(cfg.APIKey, cfg.OAuth.Enabled, cfg.AllowInsecureAuth)
+	memoryTransport := newMCPTransport(mcpMemory, authRequired)
+	transports := []*mcpTransport{memoryTransport}
+	nativeMemory := http.Handler(mcpEndpointHandler(memoryTransport))
 	var nativeOperational http.Handler = memSrv.OperationalContextHandler()
-	if memoryAuthRequired(cfg.APIKey, cfg.OAuth.Enabled, cfg.AllowInsecureAuth) {
+	if authRequired {
 		auth := middleware.Auth(middleware.AuthConfig{
 			APIKey:        cfg.APIKey,
 			OAuthEnabled:  cfg.OAuth.Enabled,
@@ -229,7 +232,8 @@ func main() {
 	nativeOperational = middleware.RequestBodyLimit(mcpRequestBodyLimit)(nativeOperational)
 	var accessMemory http.Handler = http.NotFoundHandler()
 	if cfg.Access.EnableMCP {
-		accessHTTP := server.NewStreamableHTTPServer(mcpMemory, server.WithStateLess(true))
+		accessHTTP := newMCPTransport(mcpMemory, true, server.WithStateLess(true))
+		transports = append(transports, accessHTTP)
 		accessMemory = middleware.RequestBodyLimit(mcpRequestBodyLimit)(accessauth.MCPAuth(accessVerifier, cfg.Access.MCPAudience, accessHTTP))
 	}
 	memoryRoutes := memoryRouteHandler(nativeMemory, nativeOperational, accessMemory, cfg.Access.EnableMCP)
@@ -245,7 +249,8 @@ func main() {
 		)
 		todoistSrv.RegisterTools(mcpTodoist)
 
-		todoistHTTP := server.NewStreamableHTTPServer(mcpTodoist)
+		todoistHTTP := newMCPTransport(mcpTodoist, true)
+		transports = append(transports, todoistHTTP)
 		r.Group(func(r chi.Router) {
 			r.Use(middleware.APIKeyAuth(cfg.APIKey))
 			r.Use(middleware.RequestBodyLimit(mcpRequestBodyLimit))
@@ -309,7 +314,7 @@ func main() {
 		slog.Info("shutting down server")
 		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer shutdownCancel()
-		if err := shutdownHTTPServer(shutdownCtx, srv); err != nil {
+		if err := shutdownHTTPServer(shutdownCtx, srv, transports...); err != nil {
 			slog.Error("graceful HTTP shutdown failed", "error", err)
 			if closeErr := srv.Close(); closeErr != nil {
 				slog.Error("forced HTTP close failed", "error", closeErr)
@@ -462,10 +467,6 @@ func mcpEndpointHandler(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-func shutdownHTTPServer(ctx context.Context, srv *http.Server) error {
-	return srv.Shutdown(ctx)
 }
 
 func waitGroup(ctx context.Context, wg *sync.WaitGroup) error {

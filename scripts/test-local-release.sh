@@ -25,7 +25,7 @@ if "$repo_root/scripts/verify-local-release.sh" "$scratch/unsafe" >/dev/null 2>&
 fi
 
 cp -R "$scratch/valid" "$scratch/moving-tag"
-sed -i.bak 's|qdrant/qdrant@sha256:f1c7272cdac52b38c1a0e89313922d940ba50afd90d593a1605dbbc214e66ffb|qdrant/qdrant:latest|' "$scratch/moving-tag/compose.local-amd64.yaml"
+sed -i.bak 's|qdrant/qdrant@sha256:9bfc89f9914fc14876a88c05270685921a55b8877b254a98bcc1cc2f0a424cd2|qdrant/qdrant:latest|' "$scratch/moving-tag/compose.local-amd64.yaml"
 rm "$scratch/moving-tag/compose.local-amd64.yaml.bak"
 if "$repo_root/scripts/verify-local-release.sh" "$scratch/moving-tag" >/dev/null 2>&1; then
   echo "validator accepted a moving image tag" >&2

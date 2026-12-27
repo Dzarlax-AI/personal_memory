@@ -21,6 +21,7 @@ import (
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
+	"github.com/mark3labs/mcp-go/server/servertest"
 )
 
 func registrationTestArgs(key, tag string) map[string]interface{} {
@@ -237,7 +238,7 @@ func TestMCPProjectRegistrationProtocolAndLegacyRecall(t *testing.T) {
 	}
 	mcpServer := server.NewMCPServer("isolated-memory", "1", server.WithToolCapabilities(true))
 	s.RegisterTools(mcpServer)
-	httpServer := server.NewTestStreamableHTTPServer(mcpServer)
+	httpServer := servertest.NewTestStreamableHTTPServer(mcpServer)
 	defer httpServer.Close()
 	c, err := client.NewStreamableHttpClient(httpServer.URL)
 	if err != nil {

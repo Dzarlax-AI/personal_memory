@@ -45,7 +45,7 @@ func MCPAuth(verifier TokenVerifier, audience string, next http.Handler) http.Ha
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		// mcp-go v0.48 still looks up a shared MCPServer session by the
+		// mcp-go (checked with v1.10) looks up a shared MCPServer session by the
 		// Mcp-Session-Id header even in stateless mode. Strip it so an Access
 		// request cannot attach to a native API-key/OAuth session.
 		request := r.Clone(r.Context())
