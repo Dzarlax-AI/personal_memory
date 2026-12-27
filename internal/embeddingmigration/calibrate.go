@@ -67,9 +67,10 @@ type CalibrationEvidence struct {
 }
 
 type calibrationFact struct {
-	text   string
-	vector []float32
-	order  string
+	text      string
+	namespace string
+	vector    []float32
+	order     string
 }
 
 // Calibrate measures an existing fact collection with the model that built it.
@@ -135,7 +136,8 @@ func calibrationFacts(points []qdrant.ScrollPoint) []calibrationFact {
 			continue
 		}
 		digest := sha256.Sum256([]byte(point.ID))
-		facts = append(facts, calibrationFact{text: text, vector: point.Vector, order: hex.EncodeToString(digest[:])})
+		namespace, _ := point.Payload["namespace"].(string)
+		facts = append(facts, calibrationFact{text: text, namespace: namespace, vector: point.Vector, order: hex.EncodeToString(digest[:])})
 	}
 	sort.Slice(facts, func(i, j int) bool { return facts[i].order < facts[j].order })
 	return facts
@@ -157,23 +159,7 @@ func deriveThresholds(facts []calibrationFact, edits, queries [][]float32, model
 	for i := range queries {
 		editScores[i] = dot(edits[i], facts[i].vector)
 		ownScores[i] = dot(queries[i], facts[i].vector)
-		// As if the fact were absent: would its text select some other fact?
-		best, second := -1.0, -1.0
-		for j := range facts {
-			if j == i {
-				continue
-			}
-			score := dot(queries[i], facts[j].vector)
-			if score > best {
-				best, second = score, best
-			} else if score > second {
-				second = score
-			}
-		}
-		if best-second < mutationAmbiguityMargin {
-			best = -1
-		}
-		wrongScores[i] = best
+		wrongScores[i] = acceptedWrongTarget(queries[i], facts, i)
 	}
 	sort.Float64s(editScores)
 	sort.Float64s(ownScores)
@@ -204,6 +190,44 @@ func deriveThresholds(facts []calibrationFact, edits, queries [][]float32, model
 		return Calibration{}, CalibrationError("model does not separate a fact from its neighbors well enough for changes by text; set thresholds by hand")
 	}
 	return Calibration{Thresholds: t, Evidence: evidence}, nil
+}
+
+// acceptedWrongTarget returns the highest similarity at which a mutation by this
+// text would select another fact if the fact at index absent were not stored. A
+// mutation searches all facts or one namespace, and a rival in another namespace
+// makes only the first search ambiguous, so every search pool is checked.
+func acceptedWrongTarget(query []float32, facts []calibrationFact, absent int) float64 {
+	type topTwo struct{ best, second float64 }
+	add := func(top topTwo, score float64) topTwo {
+		if score > top.best {
+			return topTwo{score, top.best}
+		}
+		top.second = max(top.second, score)
+		return top
+	}
+	all, namespaces := topTwo{-1, -1}, map[string]topTwo{}
+	for i, fact := range facts {
+		if i == absent {
+			continue
+		}
+		score := dot(query, fact.vector)
+		all = add(all, score)
+		top, ok := namespaces[fact.namespace]
+		if !ok {
+			top = topTwo{-1, -1}
+		}
+		namespaces[fact.namespace] = add(top, score)
+	}
+	accepted := -1.0
+	if all.best-all.second >= mutationAmbiguityMargin {
+		accepted = all.best
+	}
+	for _, top := range namespaces {
+		if top.best-top.second >= mutationAmbiguityMargin {
+			accepted = max(accepted, top.best)
+		}
+	}
+	return accepted
 }
 
 // editPunctuation changes only the end of a fact, so its meaning stays the same.

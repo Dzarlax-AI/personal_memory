@@ -137,7 +137,7 @@ thresholds by itself, so behavior does not drift as facts are added.
 | `related` | The closest 0.5% of fact pairs. |
 | `viz` | The closest 0.3% of fact pairs. |
 | `dedup` | 99% of facts still match after a change to their final punctuation. |
-| `mutation` | If a fact is absent, its text selects another fact in at most 1% of cases. |
+| `mutation` | If a fact is absent, its text selects another fact in at most 1% of cases, in a search of all facts or of any one namespace. |
 
 The rules use up to 2,000 facts for pairs and 300 facts for samples. The command
 embeds each sample twice with the profile's provider, so a cloud provider receives

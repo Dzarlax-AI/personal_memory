@@ -169,6 +169,30 @@ func TestCalibrateRefusesUnsafeInput(t *testing.T) {
 	}
 }
 
+func TestAcceptedWrongTargetChecksEveryNamespace(t *testing.T) {
+	fact := func(namespace string, score float64) calibrationFact {
+		return calibrationFact{namespace: namespace, vector: []float32{float32(score), 0}}
+	}
+	for _, tt := range []struct {
+		name  string
+		facts []calibrationFact
+		want  float64
+	}{
+		{"clear match", []calibrationFact{fact("a", .9), fact("a", .8)}, .9},
+		{"ambiguous in one namespace", []calibrationFact{fact("a", .9), fact("a", .895)}, -1},
+		{"rival in another namespace", []calibrationFact{fact("a", .9), fact("b", .895)}, .9},
+		{"weaker namespace is clear", []calibrationFact{fact("a", .9), fact("a", .895), fact("b", .7)}, .7},
+		{"only the absent fact", nil, -1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			facts := append([]calibrationFact{fact("a", 1)}, tt.facts...)
+			if got := acceptedWrongTarget([]float32{1, 0}, facts, 0); math.Abs(got-tt.want) > 1e-6 {
+				t.Fatalf("accepted = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestEditPunctuationKeepsWords(t *testing.T) {
 	for text, want := range map[string]string{"Uses Go 1.27": "Uses Go 1.27.", "Uses Go 1.27.": "Uses Go 1.27", " Ready?! ": "Ready", "...": ""} {
 		if got := editPunctuation(text); got != want {
