@@ -7,6 +7,10 @@ import (
 	"time"
 )
 
+// maxRecallCacheEntries bounds memory use between fact mutations, which are the
+// only other events that empty the cache.
+const maxRecallCacheEntries = 512
+
 type recallCacheEntry struct {
 	mu        sync.Mutex
 	timestamp time.Time
@@ -101,6 +105,7 @@ func (c *Cache) FinishRecall(key string, flight *recallFlight, result *RecallFac
 	}
 	published := result != nil && flight.generation == c.generation
 	if published {
+		c.makeRoomLocked(key)
 		c.recalls[key] = &recallCacheEntry{timestamp: time.Now(), result: cloneRecallFactsResult(*result)}
 	}
 	delete(c.inflight, key)
@@ -137,6 +142,7 @@ func (c *Cache) GetRecall(key string) (RecallFactsResult, bool) {
 func (c *Cache) SetRecall(key string, result RecallFactsResult) {
 	c.mu.Lock()
 	previous := c.recalls[key]
+	c.makeRoomLocked(key)
 	c.recalls[key] = &recallCacheEntry{
 		timestamp: time.Now(),
 		result:    cloneRecallFactsResult(result),
@@ -145,6 +151,25 @@ func (c *Cache) SetRecall(key string, result RecallFactsResult) {
 	if previous != nil {
 		previous.mu.Lock()
 		previous.mu.Unlock()
+	}
+}
+
+// makeRoomLocked drops expired entries and, when the cache is still full, the
+// oldest one. Entry timestamps are immutable, so c.mu alone is sufficient.
+func (c *Cache) makeRoomLocked(key string) {
+	oldestKey := ""
+	var oldest time.Time
+	for candidate, entry := range c.recalls {
+		if time.Since(entry.timestamp) > c.ttl {
+			delete(c.recalls, candidate)
+			continue
+		}
+		if oldestKey == "" || entry.timestamp.Before(oldest) {
+			oldestKey, oldest = candidate, entry.timestamp
+		}
+	}
+	if _, replacing := c.recalls[key]; !replacing && len(c.recalls) >= maxRecallCacheEntries {
+		delete(c.recalls, oldestKey)
 	}
 }
 

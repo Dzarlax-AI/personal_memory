@@ -22,7 +22,8 @@ Client → Traefik (mcp.<domain>) → memory-mcp:8000 (Go)
            │             (tools include RAG when ENABLE_RAG=true)
            ├─ /todoist  → todoist MCP (X-API-Key, ENABLE_TODOIST)
            ├─ /viz/     → viz dashboard (Authentik + proxy secret, ENABLE_VIZ)
-           └─ /health   → liveness (no auth)
+           ├─ /health   → liveness (no auth)
+           └─ /ready    → Qdrant + embedding readiness (no auth, not routed by Traefik)
 ```
 
 Single Go process serves all routes on one port via Chi router. `/memory` accepts API-key and optional OAuth auth; optional `/todoist` is API-key-only. `/viz` combines Traefik Authentik ForwardAuth with an application-verified proxy secret so browsers get OIDC without trusting identity headers directly.
@@ -234,7 +235,7 @@ Never hardcode credentials. Use `.env` file (excluded from git).
 
 ### cmd/server/main.go
 - Chi router with logger + recoverer middleware
-- Public: `/health` (no auth)
+- Public: `/health` (liveness) and `/ready` (cached dependency readiness), no auth
 - `chi.Group` applies API-key/OAuth auth to `/memory`; the optional `/todoist` group is API-key-only
 - `/viz` uses app-level proxy-secret middleware in addition to Traefik/Authentik; `/health` remains public
 - `signal.NotifyContext` for graceful shutdown; backup goroutine respects context

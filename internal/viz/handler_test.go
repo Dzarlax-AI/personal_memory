@@ -2000,3 +2000,48 @@ func TestPointToSummary_DoesNotTreatRecoveryDiagnosticsAsFactText(t *testing.T) 
 		t.Fatalf("text_missing = %#v, want true", node.TextMissing)
 	}
 }
+
+func TestUpdateFactTagsRunsInsideFactMutator(t *testing.T) {
+	const id = "00000000-0000-5000-8000-000000000001"
+	for _, tt := range []struct {
+		name          string
+		deletedInLock bool
+		want          int
+		wantWrites    int
+	}{{"updated", false, http.StatusOK, 1}, {"fact replaced concurrently", true, http.StatusConflict, 0}} {
+		t.Run(tt.name, func(t *testing.T) {
+			inside, deleted, writes := false, false, 0
+			qs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet {
+					if deleted {
+						w.WriteHeader(http.StatusNotFound)
+						return
+					}
+					_, _ = w.Write([]byte(`{"result":{"id":"` + id + `","payload":{"text":"x","namespace":"work"}}}`))
+					return
+				}
+				writes++
+				if !inside {
+					t.Error("tags were written outside the fact mutator")
+				}
+				_, _ = w.Write([]byte(`{"status":"ok","result":{"status":"completed"}}`))
+			}))
+			defer qs.Close()
+			h := NewHandler(qdrant.NewClient(qs.URL, "memory"), 0.65).WithFactMutator(func(namespace string, mutate func() error) error {
+				if namespace != "work" {
+					t.Errorf("namespace = %q", namespace)
+				}
+				inside, deleted = true, tt.deletedInLock
+				defer func() { inside = false }()
+				return mutate()
+			})
+			req := httptest.NewRequest(http.MethodPatch, "/api/facts/"+id+"/tags", strings.NewReader(`{"tags":["a"]}`))
+			req.Header.Set("X-Viz-Action", "update-tags")
+			rr := httptest.NewRecorder()
+			h.Router().ServeHTTP(rr, req)
+			if rr.Code != tt.want || writes != tt.wantWrites {
+				t.Fatalf("status=%d writes=%d body=%s", rr.Code, writes, rr.Body)
+			}
+		})
+	}
+}

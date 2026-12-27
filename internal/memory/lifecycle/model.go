@@ -282,7 +282,7 @@ func parseRelationships(raw interface{}, pointID, field string) ([]string, error
 	seen := make(map[string]struct{}, len(values))
 	result := make([]string, 0, len(values))
 	for _, value := range values {
-		id, err := normalizePointID(value)
+		id, err := NormalizePointID(value)
 		if err != nil {
 			return nil, fmt.Errorf("%s contains an invalid point ID: %w", field, err)
 		}
@@ -298,7 +298,9 @@ func parseRelationships(raw interface{}, pointID, field string) ([]string, error
 	return result, nil
 }
 
-func normalizePointID(raw interface{}) (string, error) {
+// NormalizePointID returns the canonical string form of a stored point ID. It is
+// the only accepted interpretation of string and numeric relationship entries.
+func NormalizePointID(raw interface{}) (string, error) {
 	switch value := raw.(type) {
 	case string:
 		value = strings.TrimSpace(value)

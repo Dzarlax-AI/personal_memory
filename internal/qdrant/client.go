@@ -768,6 +768,45 @@ func (c *Client) ListSnapshots(ctx context.Context) ([]string, error) {
 
 // ListSnapshotIdentities returns typed opaque snapshot identities.
 func (c *Client) ListSnapshotIdentities(ctx context.Context) ([]SnapshotIdentity, error) {
+	listed, err := c.listSnapshots(ctx)
+	if err != nil {
+		return nil, err
+	}
+	snapshots := make([]SnapshotIdentity, len(listed))
+	for i, snapshot := range listed {
+		snapshots[i] = SnapshotIdentity{Name: snapshot.Name}
+	}
+	return snapshots, nil
+}
+
+// LatestSnapshotTime returns the creation time of the newest snapshot. Found is
+// false when there are no snapshots or Qdrant reports no usable creation time.
+func (c *Client) LatestSnapshotTime(ctx context.Context) (latest time.Time, found bool, err error) {
+	listed, err := c.listSnapshots(ctx)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	for _, snapshot := range listed {
+		// Qdrant reports creation_time in UTC without an offset.
+		created, parseErr := time.Parse("2006-01-02T15:04:05", snapshot.CreationTime)
+		if parseErr != nil {
+			if created, parseErr = time.Parse(time.RFC3339, snapshot.CreationTime); parseErr != nil {
+				continue
+			}
+		}
+		if !found || created.After(latest) {
+			latest, found = created, true
+		}
+	}
+	return latest, found, nil
+}
+
+type listedSnapshot struct {
+	Name         string `json:"name"`
+	CreationTime string `json:"creation_time"`
+}
+
+func (c *Client) listSnapshots(ctx context.Context) ([]listedSnapshot, error) {
 	url := fmt.Sprintf("%s/collections/%s/snapshots", c.url, c.collection)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -788,22 +827,17 @@ func (c *Client) ListSnapshotIdentities(ctx context.Context) ([]SnapshotIdentity
 	}
 
 	var result struct {
-		Result []struct {
-			Name string `json:"name"`
-		} `json:"result"`
+		Result []listedSnapshot `json:"result"`
 	}
 	if err := json.Unmarshal(b, &result); err != nil {
 		return nil, err
 	}
-
-	snapshots := make([]SnapshotIdentity, len(result.Result))
-	for i, s := range result.Result {
-		if s.Name == "" {
+	for _, snapshot := range result.Result {
+		if snapshot.Name == "" {
 			return nil, fmt.Errorf("snapshot list included an empty snapshot name")
 		}
-		snapshots[i] = SnapshotIdentity{Name: s.Name}
 	}
-	return snapshots, nil
+	return result.Result, nil
 }
 
 // EnsureSnapshotArchive downloads a snapshot to an operator-controlled path

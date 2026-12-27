@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -17,11 +18,13 @@ import (
 	"github.com/Dzarlax-AI/personal-memory/internal/backup"
 	"github.com/Dzarlax-AI/personal-memory/internal/config"
 	"github.com/Dzarlax-AI/personal-memory/internal/contextcatalog"
+	"github.com/Dzarlax-AI/personal-memory/internal/embeddings"
 	"github.com/Dzarlax-AI/personal-memory/internal/memory"
 	"github.com/Dzarlax-AI/personal-memory/internal/middleware"
 	oauthauth "github.com/Dzarlax-AI/personal-memory/internal/oauth"
 	"github.com/Dzarlax-AI/personal-memory/internal/qdrant"
 	"github.com/Dzarlax-AI/personal-memory/internal/rag"
+	"github.com/Dzarlax-AI/personal-memory/internal/readiness"
 	"github.com/Dzarlax-AI/personal-memory/internal/todoist"
 	"github.com/Dzarlax-AI/personal-memory/internal/viz"
 	"github.com/go-chi/chi/v5"
@@ -133,6 +136,10 @@ func main() {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("ok"))
 	})
+
+	// Readiness probes dependencies; it is unauthenticated, cached, and
+	// content-free. The shipped Traefik rule does not route it publicly.
+	r.Get("/ready", newReadinessHandler(qc, ec).ServeHTTP)
 
 	var verifier oauthauth.TokenVerifier
 	if cfg.OAuth.Enabled {
@@ -252,7 +259,7 @@ func main() {
 	// Viz dashboard (optional). Cloudflare Access can add a browser-specific
 	// signed assertion; the application always retains the proxy-secret factor.
 	if cfg.EnableViz {
-		vizHandler := viz.NewHandler(qc, cfg.VizSimilarityThreshold)
+		vizHandler := viz.NewHandler(qc, cfg.VizSimilarityThreshold).WithFactMutator(memSrv.MutateFact)
 		reviewOrigin := ""
 		if cfg.MemoryDomain != "" {
 			reviewOrigin = "https://mcp." + cfg.MemoryDomain
@@ -347,6 +354,31 @@ func registerMemoryRoutes(r chi.Router, handler http.Handler) {
 	r.Handle("/memory", handler)
 	r.Handle("/memory/", handler)
 	r.Handle("/memory/*", handler)
+}
+
+func newReadinessHandler(qc *qdrant.Client, embedder embeddings.Embedder) *readiness.Handler {
+	return readiness.NewHandler(
+		readiness.Check{Name: "qdrant", Run: func(ctx context.Context) error {
+			info, err := qc.CollectionInfo(ctx)
+			if err == nil && !info.Exists {
+				return errors.New("memory collection does not exist")
+			}
+			return err
+		}},
+		readiness.Check{Name: "embeddings", Run: func(ctx context.Context) error {
+			prober, ok := embedder.(interface {
+				Probe(context.Context) (bool, error)
+			})
+			if !ok {
+				return readiness.ErrNotChecked
+			}
+			checked, err := prober.Probe(ctx)
+			if err == nil && !checked {
+				return readiness.ErrNotChecked
+			}
+			return err
+		}},
+	)
 }
 
 func memoryRouteHandler(native, operational, access http.Handler, accessEnabled bool) http.Handler {

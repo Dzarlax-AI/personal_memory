@@ -91,6 +91,12 @@ func (c *Client) Info(ctx context.Context) (ModelInfo, error) {
 	return info, nil
 }
 
+// Probe checks reachability through TEI's metadata endpoint, without inference.
+func (c *Client) Probe(ctx context.Context) (checked bool, err error) {
+	_, err = c.Info(ctx)
+	return true, err
+}
+
 func (c *Client) Embed(ctx context.Context, text string) ([]float32, error) {
 	vecs, err := c.embed(ctx, []string{text})
 	if err != nil {
