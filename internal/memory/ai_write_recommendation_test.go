@@ -18,6 +18,7 @@ import (
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
+	"github.com/mark3labs/mcp-go/server/servertest"
 )
 
 func recommendationFixture(t *testing.T, p *fakeAIProvider) (*Server, *aiTestBackend, aipolicy.Config, string) {
@@ -86,7 +87,7 @@ func TestWriteRecommendationMCPProtocol(t *testing.T) {
 			}
 			ms := server.NewMCPServer("recommendation-test", "1", server.WithToolCapabilities(true))
 			s.RegisterTools(ms)
-			hs := server.NewTestStreamableHTTPServer(ms)
+			hs := servertest.NewTestStreamableHTTPServer(ms)
 			defer hs.Close()
 			c, err := client.NewStreamableHttpClient(hs.URL)
 			if err != nil {

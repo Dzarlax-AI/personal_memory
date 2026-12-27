@@ -212,9 +212,10 @@ func main() {
 	// Native API key/OAuth clients and Access clients use separate route handlers.
 	// The native transport retains its existing session behavior; the Access
 	// transport is stateless and authenticates every request from its assertion.
-	nativeMemory := http.Handler(mcpEndpointHandler(server.NewStreamableHTTPServer(mcpMemory)))
+	authRequired := memoryAuthRequired(cfg.APIKey, cfg.OAuth.Enabled, cfg.AllowInsecureAuth)
+	nativeMemory := http.Handler(mcpEndpointHandler(newMCPTransport(mcpMemory, authRequired)))
 	var nativeOperational http.Handler = memSrv.OperationalContextHandler()
-	if memoryAuthRequired(cfg.APIKey, cfg.OAuth.Enabled, cfg.AllowInsecureAuth) {
+	if authRequired {
 		auth := middleware.Auth(middleware.AuthConfig{
 			APIKey:        cfg.APIKey,
 			OAuthEnabled:  cfg.OAuth.Enabled,
@@ -229,7 +230,7 @@ func main() {
 	nativeOperational = middleware.RequestBodyLimit(mcpRequestBodyLimit)(nativeOperational)
 	var accessMemory http.Handler = http.NotFoundHandler()
 	if cfg.Access.EnableMCP {
-		accessHTTP := server.NewStreamableHTTPServer(mcpMemory, server.WithStateLess(true))
+		accessHTTP := newMCPTransport(mcpMemory, true, server.WithStateLess(true))
 		accessMemory = middleware.RequestBodyLimit(mcpRequestBodyLimit)(accessauth.MCPAuth(accessVerifier, cfg.Access.MCPAudience, accessHTTP))
 	}
 	memoryRoutes := memoryRouteHandler(nativeMemory, nativeOperational, accessMemory, cfg.Access.EnableMCP)
@@ -245,7 +246,7 @@ func main() {
 		)
 		todoistSrv.RegisterTools(mcpTodoist)
 
-		todoistHTTP := server.NewStreamableHTTPServer(mcpTodoist)
+		todoistHTTP := newMCPTransport(mcpTodoist, true)
 		r.Group(func(r chi.Router) {
 			r.Use(middleware.APIKeyAuth(cfg.APIKey))
 			r.Use(middleware.RequestBodyLimit(mcpRequestBodyLimit))
@@ -448,6 +449,16 @@ func collectionNames(collections []*qdrant.Client) []string {
 
 func memoryAuthRequired(apiKey string, oauthEnabled, allowInsecure bool) bool {
 	return apiKey != "" || oauthEnabled || !allowInsecure
+}
+
+// newMCPTransport serves both session-based MCP clients and the stateless
+// 2026-07-28 protocol. mcp-go rejects loopback connections whose Host is not
+// local, to stop DNS rebinding. That is kept for unauthenticated development
+// servers. Authenticated routes do not need it, because a rebound browser page
+// has no credential, and it would reject a tunnel or proxy on the same host.
+func newMCPTransport(srv *server.MCPServer, authenticated bool, opts ...server.StreamableHTTPOption) *server.StreamableHTTPServer {
+	opts = append(opts, server.WithDisableLocalhostProtection(authenticated))
+	return server.NewStreamableHTTPServer(srv, opts...)
 }
 
 // mcpEndpointHandler answers authenticated HEAD probes without creating an MCP
