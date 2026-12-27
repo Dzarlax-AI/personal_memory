@@ -34,7 +34,10 @@ type EmbeddingThresholds struct {
 	Related  float64 `json:"related"`
 	Mutation float64 `json:"mutation"`
 	Viz      float64 `json:"viz"`
-	Basis    string  `json:"basis"`
+	// NoMatch is the lowest best-match similarity recall_facts trusts. Omitted
+	// means recall always returns its nearest facts.
+	NoMatch *float64 `json:"no_match,omitempty"`
+	Basis   string   `json:"basis"`
 }
 type RAGEmbeddingBinding struct {
 	Profile           string   `json:"profile"`
@@ -147,6 +150,9 @@ func (c *Config) loadEmbeddingProfiles() error {
 		c.RelatedFactLow = t.Related
 		c.MutationMatchThreshold = t.Mutation
 		c.VizSimilarityThreshold = t.Viz
+		if t.NoMatch != nil {
+			c.RecallNoMatchThreshold = *t.NoMatch
+		}
 	}
 	if t := p.Bindings.RAG.FolderThreshold; t != nil {
 		c.RAGFolderThreshold = *t
@@ -176,6 +182,11 @@ func (c *Config) validateEmbeddingBindings(indexerOnly bool) error {
 		return err
 	}
 	if !indexerOnly {
+		if t := b.Thresholds; t != nil && t.NoMatch != nil {
+			if err := validateThreshold("embedding binding no_match threshold", *t.NoMatch); err != nil {
+				return err
+			}
+		}
 		profile := p.Profiles[b.Profile]
 		if profile.Provider != "tei" || profile.InputProfile != embeddings.LegacyRawV1 {
 			t := b.Thresholds

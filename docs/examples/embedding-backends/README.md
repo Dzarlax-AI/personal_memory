@@ -23,6 +23,8 @@ After preparing the new collections, change both bindings in one configuration:
   `mutation`, `viz`, and a short `basis` describing the checked examples and
   threshold choice. `related < dedup`; values must be in `(0,1]`. `viz` controls
   graph and default duplicate suggestions for an opt-in profile.
+- Optionally add `no_match`, the lowest best-match similarity that recall accepts.
+  Versions without this setting reject the file, so remove it before a rollback.
 
 No universal Gemma production thresholds are claimed here. E5's defaults are not
 silently carried over. A brief, private fact-pair/mutation safety review determines

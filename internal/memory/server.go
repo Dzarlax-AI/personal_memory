@@ -31,6 +31,7 @@ type Server struct {
 	dedupThreshold         float64
 	relatedFactLow         float64
 	mutationMatchThreshold float64
+	recallNoMatchThreshold float64
 	factMutationMu         [mutationStripeCount]sync.Mutex
 	recallCounterMu        sync.Mutex
 	recallCounter          *recallCounter
@@ -221,7 +222,7 @@ func (s *Server) RegisterTools(srv *server.MCPServer) {
 	), s.storeFact)
 
 	srv.AddTool(mcp.NewTool("recall_facts",
-		mcp.WithDescription("Semantic search for facts with explicit lifecycle intent. lifecycle_mode defaults to current; history returns valid current and non-current context, as_of applies its date only as the expiry reference and does not infer historical intervals, and include_all returns every valid lifecycle state. Disputed facts are marked uncertain."),
+		mcp.WithDescription("Semantic search for facts with explicit lifecycle intent. lifecycle_mode defaults to current; history returns valid current and non-current context, as_of applies its date only as the expiry reference and does not infer historical intervals, and include_all returns every valid lifecycle state. Disputed facts are marked uncertain. no_confident_match=true with no facts means the nearest stored facts are not similar enough to answer."),
 		mcp.WithOutputSchema[RecallFactsResult](),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithDestructiveHintAnnotation(false),
@@ -737,6 +738,7 @@ type RecallFactsResult struct {
 	Count                    int                 `json:"count"`
 	LifecycleMode            RecallLifecycleMode `json:"lifecycle_mode"`
 	AsOf                     string              `json:"as_of,omitempty"`
+	NoConfidentMatch         bool                `json:"no_confident_match,omitempty"`
 	CandidateWindowSaturated bool                `json:"candidate_window_saturated"`
 	Facts                    []RecallFact        `json:"facts"`
 }
@@ -1052,6 +1054,20 @@ func (s *Server) recallFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp
 	results = activeSearchPoints(results)
 
 	candidates := presentLifecycleRecallCandidates(results, lifecycleOptions, time.Now())
+	if belowRecallThreshold(candidates, s.recallNoMatchThreshold) {
+		// Facts outside the window score even lower, so saturation cannot hide a
+		// confident match. Nothing is sent to optional AI ranking or counted.
+		result := RecallFactsResult{
+			LifecycleMode:    lifecycleOptions.normalizedMode(),
+			AsOf:             lifecycleOptions.AsOf,
+			NoConfidentMatch: true,
+			Facts:            []RecallFact{},
+		}
+		if flight != nil {
+			s.cache.FinishRecall(cacheKey, flight, &result)
+		}
+		return mcp.NewToolResultStructured(result, formatRecallFactsResult(result)), nil
+	}
 	baselineCandidates := append([]lifecycleRecallCandidate{}, candidates...)
 	candidates, aiOutcome, aiErr := s.aiRerank(ctx, query, namespace, tags, lifecycleOptions, candidates)
 	if aiErr != nil {
@@ -1096,6 +1112,26 @@ func (s *Server) recallFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp
 	}
 	s.aiShadowRead(query, lifecycleOptions, baselineCandidates)
 	return mcp.NewToolResultStructured(result, formatRecallFactsResult(result)), nil
+}
+
+// SetRecallNoMatchThreshold makes recall_facts return no facts when even the best
+// eligible match scores lower. Zero disables it. Call it before serving requests.
+func (s *Server) SetRecallNoMatchThreshold(threshold float64) {
+	s.recallNoMatchThreshold = threshold
+}
+
+// belowRecallThreshold judges only the best candidate. Weaker facts still
+// accompany a confident match, and an empty pool is an ordinary empty result.
+func belowRecallThreshold(candidates []lifecycleRecallCandidate, threshold float64) bool {
+	if threshold <= 0 || len(candidates) == 0 {
+		return false
+	}
+	for _, candidate := range candidates {
+		if candidate.point.Score >= threshold {
+			return false
+		}
+	}
+	return true
 }
 
 func recallFactsCacheKey(query, namespace string, tags []string, limit int, options LifecycleRecallOptions) string {
@@ -2099,6 +2135,9 @@ func (s *Server) OperationalContextHandler() http.HandlerFunc {
 
 func formatRecallFactsResult(result RecallFactsResult) string {
 	if len(result.Facts) == 0 {
+		if result.NoConfidentMatch {
+			return "No matching facts: the nearest stored facts are not similar enough to answer this query."
+		}
 		if result.CandidateWindowSaturated {
 			return "No facts found. Candidate window saturated; results may be incomplete."
 		}

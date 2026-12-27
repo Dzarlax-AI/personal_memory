@@ -55,6 +55,9 @@ type Config struct {
 	RelatedFactLow         float64
 	relatedFactLowSource   string
 	MutationMatchThreshold float64
+	// RecallNoMatchThreshold comes only from the active embedding binding,
+	// because similarity scales differ between models. Zero disables it.
+	RecallNoMatchThreshold float64
 
 	// Backup
 	BackupInterval time.Duration
