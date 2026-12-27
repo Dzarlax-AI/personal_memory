@@ -284,6 +284,10 @@ func TestUpdateFactRefusesTargetPointCollision(t *testing.T) {
 
 	qdrantRequests := 0
 	qdrantServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/collections/memory/points/scroll" {
+			_, _ = w.Write([]byte(`{"result":{"points":[]}}`))
+			return
+		}
 		qdrantRequests++
 		if r.Method != http.MethodGet {
 			t.Fatalf("collision check attempted mutation: %s %s", r.Method, r.URL.Path)
@@ -341,6 +345,8 @@ func TestUpdateFactLogsFailedOldPointDeletion(t *testing.T) {
 			http.NotFound(w, r)
 		case r.Method == http.MethodPut && r.URL.Path == "/collections/memory/points":
 			_, _ = w.Write([]byte(`{"status":"ok","result":{"status":"completed"}}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/collections/memory/points/scroll":
+			_, _ = w.Write([]byte(`{"result":{"points":[]}}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/collections/memory/points/delete":
 			http.Error(w, "forced delete failure", http.StatusBadGateway)
 		default:

@@ -69,6 +69,8 @@ func (b *aiTestBackend) handle(w http.ResponseWriter, r *http.Request) {
 			points = []qdrant.Point{}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"result": map[string]any{"points": points}})
+	case strings.HasSuffix(r.URL.Path, "/points/scroll"):
+		_, _ = w.Write([]byte(`{"result":{"points":[]}}`))
 	case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/points/"):
 		b.gets++
 		if b.getFails {

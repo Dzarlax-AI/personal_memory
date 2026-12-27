@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -113,5 +114,32 @@ func TestRecallCacheSubjectIsolation(t *testing.T) {
 	again, _ := c.GetRecall("subject")
 	if again.Facts[0].Subject.Context != "original" {
 		t.Fatal("get shared subject")
+	}
+}
+
+func TestCacheIsBoundedAndEvictsOldest(t *testing.T) {
+	c := NewCache(time.Minute)
+	for i := 0; i < maxRecallCacheEntries+10; i++ {
+		c.SetRecall(fmt.Sprintf("key-%d", i), RecallFactsResult{})
+		time.Sleep(time.Microsecond)
+	}
+	if got := len(c.recalls); got != maxRecallCacheEntries {
+		t.Fatalf("entries = %d, want %d", got, maxRecallCacheEntries)
+	}
+	if _, ok := c.GetRecall("key-0"); ok {
+		t.Fatal("oldest entry was not evicted")
+	}
+	if _, ok := c.GetRecall(fmt.Sprintf("key-%d", maxRecallCacheEntries+9)); !ok {
+		t.Fatal("newest entry was evicted")
+	}
+}
+
+func TestCachePublishDropsExpiredEntries(t *testing.T) {
+	c := NewCache(5 * time.Millisecond)
+	c.SetRecall("old", RecallFactsResult{})
+	time.Sleep(10 * time.Millisecond)
+	c.SetRecall("new", RecallFactsResult{})
+	if _, ok := c.recalls["old"]; ok {
+		t.Fatal("expired entry was retained")
 	}
 }

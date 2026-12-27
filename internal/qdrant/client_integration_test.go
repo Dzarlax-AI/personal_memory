@@ -60,3 +60,63 @@ func TestSearchQueryEndpointAgainstQdrant(t *testing.T) {
 		t.Fatalf("query points lost score, threshold, or payload semantics: %#v", got)
 	}
 }
+
+// TestSnapshotTimeAndRelationshipFilterAgainstQdrant pins two server behaviours
+// that unit-test fakes can only assume: the snapshot creation_time format, and
+// matching one element of a payload array with a partial payload selector.
+func TestSnapshotTimeAndRelationshipFilterAgainstQdrant(t *testing.T) {
+	qdrantURL := os.Getenv("QDRANT_TEST_URL")
+	if qdrantURL == "" {
+		t.Skip("QDRANT_TEST_URL is not configured")
+	}
+	client := NewClient(qdrantURL, fmt.Sprintf("eval_query_compat_%d", time.Now().UnixNano()))
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := client.CreateCollection(ctx, 2, nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cleanupCancel()
+		if err := client.DeleteCollection(cleanupCtx, "eval_query_compat_"); err != nil {
+			t.Errorf("delete isolated collection: %v", err)
+		}
+	})
+
+	if _, found, err := client.LatestSnapshotTime(ctx); err != nil || found {
+		t.Fatalf("empty snapshot list: found=%v err=%v", found, err)
+	}
+	name, err := client.CreateSnapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.DeleteSnapshot(context.Background(), name) })
+	latest, found, err := client.LatestSnapshotTime(ctx)
+	if err != nil || !found {
+		t.Fatalf("snapshot time: found=%v err=%v", found, err)
+	}
+	if age := time.Since(latest); age < -time.Minute || age > time.Minute {
+		t.Fatalf("snapshot age = %v; creation_time is not UTC", age)
+	}
+
+	const target, referencing, unrelated = "00000000-0000-5000-8000-000000000001", "00000000-0000-5000-8000-000000000002", "00000000-0000-5000-8000-000000000003"
+	for _, point := range []Point{
+		{ID: referencing, Vector: []float32{1, 0}, Payload: map[string]any{"text": "private", "superseded_by": []string{unrelated, target}}},
+		{ID: unrelated, Vector: []float32{0, 1}, Payload: map[string]any{"text": "other", "supersedes": []string{referencing}}},
+	} {
+		if err := client.Upsert(ctx, point); err != nil {
+			t.Fatal(err)
+		}
+	}
+	points, err := client.ScrollAllWithPayload(ctx, map[string]any{"should": []map[string]any{
+		{"key": "supersedes", "match": map[string]any{"value": target}},
+		{"key": "superseded_by", "match": map[string]any{"value": target}},
+	}}, []string{"supersedes", "superseded_by"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"superseded_by": []any{unrelated, target}}
+	if len(points) != 1 || points[0].ID != referencing || !reflect.DeepEqual(points[0].Payload, want) {
+		t.Fatalf("references = %+v", points)
+	}
+}

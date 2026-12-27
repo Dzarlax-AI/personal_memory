@@ -23,7 +23,8 @@ Client → Traefik (mcp.<domain>) → memory-mcp:8000 (Go)
            ├─ /memory/oauth → optional stateless MCP transport authenticated by a signed Cloudflare Access assertion
            ├─ /todoist  → todoist MCP (X-API-Key, ENABLE_TODOIST)
            ├─ /viz/     → viz dashboard (proxy secret, optional browser Access assertion, ENABLE_VIZ)
-           └─ /health   → liveness (no auth)
+           ├─ /health   → liveness (no auth)
+           └─ /ready    → Qdrant + embedding readiness (no auth, not routed by Traefik)
 ```
 
 Single Go process serves all routes on one port via Chi router. `/memory` accepts API-key and optional generic OAuth auth. `/memory/oauth` is a separate, optional Cloudflare Access route with a stateless MCP transport; it never selects the stored owner from request headers, cookies, or tool arguments. Optional `/todoist` is API-key-only. `/viz` requires the application-verified proxy secret and can also require a browser-specific signed Access assertion. The application verifies signed identity claims instead of trusting identity headers.
@@ -264,7 +265,7 @@ Never hardcode credentials. Use `.env` file (excluded from git).
 
 ### cmd/server/main.go
 - Chi router with logger + recoverer middleware
-- Public: `/health` (no auth)
+- Public: `/health` (liveness) and `/ready` (cached dependency readiness), no auth
 - `chi.Group` applies API-key/OAuth auth to `/memory`; the optional `/todoist` group is API-key-only
 - `/viz` uses app-level proxy-secret middleware in addition to Traefik/Authentik; `/health` remains public
 - `signal.NotifyContext` for graceful shutdown; backup goroutine respects context

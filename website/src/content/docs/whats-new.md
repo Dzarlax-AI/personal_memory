@@ -3,6 +3,20 @@ title: What's new
 description: Unreleased context-correctness improvements and upgrade notes.
 ---
 
+## Unreleased: reliability
+
+- The recall cache now works for its full `CACHE_TTL`. Previously each recall
+  cleared it within about 100 ms. It is limited to 512 entries, and Viz tag
+  edits clear it.
+- `update_fact` keeps `supersedes` and `superseded_by` links valid when a fact
+  gets a new point ID.
+- The first backup is due one interval after the newest snapshot, so frequent
+  restarts no longer prevent backups. The first start after upgrading creates a
+  snapshot immediately if the newest one is older than the interval.
+- The new `/ready` endpoint checks Qdrant and the memory embedding backend.
+
+Links broken by earlier updates are not repaired automatically.
+
 ## Unreleased: context correctness
 
 This release hardens the boundary between stored context and what a client is

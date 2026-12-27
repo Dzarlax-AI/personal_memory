@@ -82,6 +82,16 @@ func (s *Server) withFactMutationLock(namespace string, mutation func() bool) bo
 	return mutation()
 }
 
+// MutateFact runs a fact write made outside the MCP tools under the same
+// namespace lock and cache invalidation the tools use. The cache is dropped even
+// when mutate fails, because a dispatched Qdrant write may still have applied.
+func (s *Server) MutateFact(namespace string, mutate func() error) error {
+	unlockMutation := s.lockFactMutations(namespace)
+	defer unlockMutation()
+	defer s.cache.Invalidate()
+	return mutate()
+}
+
 type deterministicPointCheck string
 
 const (
@@ -111,7 +121,7 @@ func (s *Server) Start(ctx context.Context) {
 	s.recallCounterMu.Lock()
 	defer s.recallCounterMu.Unlock()
 	if s.recallCounter == nil {
-		s.recallCounter = newRecallCounter(ctx, s.qdrant, s.cache.Invalidate, defaultRecallQueueSize, defaultRecallFlushInterval)
+		s.recallCounter = newRecallCounter(ctx, s.qdrant, defaultRecallQueueSize, defaultRecallFlushInterval)
 	}
 }
 
@@ -1194,7 +1204,18 @@ func (s *Server) updateFact(ctx context.Context, req mcp.CallToolRequest) (*mcp.
 		return mcp.NewToolResultError(fmt.Sprintf("embedding new fact failed: %v", err)), nil
 	}
 
-	unlockMutation := s.lockFactMutations(oldNamespace, namespace)
+	// A text or namespace change gives the fact a new point ID, so every fact
+	// that references the old ID has to follow it. Their namespaces must be known
+	// before locking, because locks are taken once and in a fixed order.
+	lockedNamespaces := []string{oldNamespace, namespace}
+	if newID != oldCandidate.ID {
+		references, lookupErr := s.factReferences(ctx, oldCandidate.ID)
+		if lookupErr != nil {
+			return mcp.NewToolResultError(fmt.Sprintf("related fact lookup failed; no write attempted: %v", lookupErr)), nil
+		}
+		lockedNamespaces = append(lockedNamespaces, referenceNamespaces(references)...)
+	}
+	unlockMutation := s.lockFactMutations(lockedNamespaces...)
 	defer unlockMutation()
 
 	old, found, err := s.qdrant.Get(ctx, oldCandidate.ID)
@@ -1216,6 +1237,17 @@ func (s *Server) updateFact(ctx context.Context, req mcp.CallToolRequest) (*mcp.
 		} else if conflictFound {
 			return mcp.NewToolResultError("updated text collides with an existing fact; refusing to overwrite"), nil
 		}
+	}
+	var relink relinkPlan
+	if newID != old.ID {
+		references, lookupErr := s.factReferences(ctx, old.ID)
+		if lookupErr != nil {
+			return mcp.NewToolResultError(fmt.Sprintf("related fact lookup failed; no write attempted: %v", lookupErr)), nil
+		}
+		if !namespacesCovered(lockedNamespaces, referenceNamespaces(references)) {
+			return mcp.NewToolResultError("related facts changed during update; retry"), nil
+		}
+		relink = planRelink(references, old.ID, newID)
 	}
 	currentLifecycle := lifecycleView(old.ID, old.Payload)
 	targetLifecycle, err := validateTarget(old, newID)
@@ -1278,7 +1310,15 @@ func (s *Server) updateFact(ctx context.Context, req mcp.CallToolRequest) (*mcp.
 	}
 
 	if old.ID != newID {
-		writeDispatched = true
+		// Move references before deleting the old point, so a failure never
+		// leaves a relationship pointing at a missing fact.
+		if err := s.applyRelink(ctx, relink); err != nil {
+			slog.Warn("relink related facts after update failed; old point kept",
+				"old_point_id", old.ID, "new_point_id", newID, "error", err)
+			return mcp.NewToolResultError(fmt.Sprintf(
+				"updated fact stored as %s, but relinking related facts failed; old fact %s was kept. Delete %s by point_id and retry the same update: %v",
+				newID, old.ID, newID, err)), nil
+		}
 		if err := s.qdrant.Delete(ctx, []string{old.ID}); err != nil {
 			slog.Warn(
 				"delete old point after update failed; duplicate may remain",
@@ -1294,6 +1334,7 @@ func (s *Server) updateFact(ctx context.Context, req mcp.CallToolRequest) (*mcp.
 	if decision := subjectDecision(namespace, subjectPayload(payload)); decision != "" {
 		message += "\nsubject_decision: " + decision
 	}
+	message += relink.summary()
 	return mcp.NewToolResultText(message), nil
 }
 

@@ -11,6 +11,9 @@ import (
 	"github.com/Dzarlax-AI/personal-memory/internal/qdrant"
 )
 
+// maxRetryDelay bounds how long a failed backup waits for its next attempt.
+const maxRetryDelay = 15 * time.Minute
+
 type Loop struct {
 	qdrant        *qdrant.Client
 	interval      time.Duration
@@ -26,41 +29,86 @@ func NewLoop(qc *qdrant.Client, interval time.Duration, keepSnapshots int) *Loop
 }
 
 // Run starts the backup loop. Blocks until ctx is cancelled.
+//
+// The first backup is due one interval after the newest existing snapshot, or
+// immediately when there is none. Restarts therefore neither postpone backups
+// indefinitely nor create an extra snapshot each time.
 func (l *Loop) Run(ctx context.Context) {
 	slog.Info("backup loop started", "interval", l.interval, "keep_snapshots", l.keepSnapshots)
-	ticker := time.NewTicker(l.interval)
-	defer ticker.Stop()
+	timer := time.NewTimer(0)
+	defer timer.Stop()
 
+	scheduled := false
 	for {
 		select {
 		case <-ctx.Done():
 			slog.Info("backup loop stopped")
 			return
-		case <-ticker.C:
-			if err := l.DoBackup(ctx); err != nil {
-				slog.Error("backup failed", "error", err)
+		case <-timer.C:
+		}
+		if !scheduled {
+			wait, err := l.untilDue(ctx)
+			if err != nil {
+				slog.Error("backup: list existing snapshots failed", "error", err)
+				timer.Reset(l.retryDelay())
+				continue
+			}
+			scheduled = true
+			if wait > 0 {
+				slog.Info("backup: recent snapshot found", "next_backup_in", wait.Round(time.Second))
+				timer.Reset(wait)
+				continue
 			}
 		}
+		created, err := l.backup(ctx)
+		if err != nil {
+			slog.Error("backup failed", "snapshot_created", created, "error", err)
+		}
+		if created {
+			timer.Reset(l.interval)
+		} else {
+			timer.Reset(l.retryDelay())
+		}
 	}
+}
+
+func (l *Loop) untilDue(ctx context.Context) (time.Duration, error) {
+	latest, found, err := l.qdrant.LatestSnapshotTime(ctx)
+	if err != nil || !found {
+		return 0, err
+	}
+	// A timestamp in the future means clock skew; never wait more than one interval.
+	return min(l.interval-time.Since(latest), l.interval), nil
+}
+
+func (l *Loop) retryDelay() time.Duration {
+	return min(l.interval, maxRetryDelay)
 }
 
 // DoBackup creates one snapshot and prunes snapshots beyond the retention
 // limit. It returns all prune failures so callers and tests can observe them.
 func (l *Loop) DoBackup(ctx context.Context) error {
+	_, err := l.backup(ctx)
+	return err
+}
+
+// backup also reports whether the snapshot itself was created, so a pruning
+// failure does not trigger an early retry that would add yet another snapshot.
+func (l *Loop) backup(ctx context.Context) (created bool, err error) {
 	name, err := l.qdrant.CreateSnapshot(ctx)
 	if err != nil {
-		return fmt.Errorf("create snapshot: %w", err)
+		return false, fmt.Errorf("create snapshot: %w", err)
 	}
 	slog.Info("backup: snapshot created", "name", name)
 
 	// Prune old snapshots.
 	snapshots, err := l.qdrant.ListSnapshots(ctx)
 	if err != nil {
-		return fmt.Errorf("list snapshots: %w", err)
+		return true, fmt.Errorf("list snapshots: %w", err)
 	}
 
 	if len(snapshots) <= l.keepSnapshots {
-		return nil
+		return true, nil
 	}
 
 	// Sort alphabetically (snapshot names include timestamps).
@@ -75,5 +123,5 @@ func (l *Loop) DoBackup(ctx context.Context) error {
 			slog.Info("backup: pruned snapshot", "name", s)
 		}
 	}
-	return errors.Join(pruneErrors...)
+	return true, errors.Join(pruneErrors...)
 }

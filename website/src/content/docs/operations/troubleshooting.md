@@ -6,6 +6,8 @@ title: Troubleshooting
 
 **Embedding identity:** A startup mismatch between configured TEI identity and collection metadata is intentional. Do not override it; restore the compatible image/configuration or follow the explicit adoption path for verified legacy collections.
 
+**Health and readiness:** `/health` only shows that the process is running. `/ready` returns `200` when Qdrant and the memory embedding backend respond, otherwise `503`, and names the unavailable dependency; details are in the log. Results are cached for 10 seconds. Cloud embedding providers are metered, so they are reported as `not_checked`. `/ready` needs no auth and is not routed by the shipped Traefik rule. Do not use it as a container liveness check: restarting this process does not fix a dependency.
+
 **Routes:** `/health` is public. Production or remote `/memory` requires API-key or configured OAuth auth; the standalone local loopback endpoint does not. `/todoist` is absent until enabled. Production `/viz` requires `VIZ_PROXY_SECRET`, and Traefik must overwrite the trusted proxy-secret header only after successful ForwardAuth.
 
 **Indexing:** RAG requires `ENABLE_RAG=true` and a readable `RAG_DOCUMENTS_DIR`. Confirm the bind mount and use `cmd/indexer` or `reindex_documents`; incomplete walks and dangerous stale cleanup are deliberately refused.

@@ -1,0 +1,263 @@
+package memory
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Dzarlax-AI/personal-memory/internal/embeddings"
+	"github.com/Dzarlax-AI/personal-memory/internal/qdrant"
+)
+
+// relinkStore is a small stateful Qdrant fake that evaluates the relationship
+// filter, so tests assert on resulting data rather than on request order.
+type relinkStore struct {
+	mu        sync.Mutex
+	points    map[string]map[string]interface{}
+	failBatch map[string]bool
+	failFind  bool
+	onScroll  func(call int, points map[string]map[string]interface{})
+	scrolls   int
+	writes    int
+}
+
+func (s *relinkStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+	ok := func() { _, _ = w.Write([]byte(`{"status":"ok","result":{"status":"completed"}}`)) }
+	switch {
+	case r.Method == http.MethodGet:
+		payload, found := s.points[id]
+		if !found {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"result": map[string]interface{}{"id": id, "vector": []float32{.1, .2}, "payload": payload}})
+	case id == "scroll":
+		if s.failFind {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
+		s.scrolls++
+		if s.onScroll != nil {
+			s.onScroll(s.scrolls, s.points)
+		}
+		var body struct {
+			Filter struct {
+				Should []struct {
+					Key   string
+					Match struct{ Value string }
+				}
+			}
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		matched := []map[string]interface{}{}
+		for pointID, payload := range s.points {
+			hit := false
+			for _, condition := range body.Filter.Should {
+				values, _ := payload[condition.Key].([]interface{})
+				for _, value := range values {
+					hit = hit || value == condition.Match.Value
+				}
+			}
+			if hit {
+				matched = append(matched, map[string]interface{}{"id": pointID, "payload": payload})
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"result": map[string]interface{}{"points": matched}})
+	case r.Method == http.MethodPut:
+		s.writes++
+		var body struct {
+			Points []struct {
+				ID      string
+				Payload map[string]interface{}
+			}
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		s.points[body.Points[0].ID] = body.Points[0].Payload
+		ok()
+	case id == "delete":
+		s.writes++
+		var body struct{ Points []string }
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		for _, pointID := range body.Points {
+			delete(s.points, pointID)
+		}
+		ok()
+	case id == "batch":
+		s.writes++
+		var body struct {
+			Operations []struct {
+				SetPayload struct {
+					Payload map[string]interface{}
+					Points  []string
+				} `json:"set_payload"`
+			}
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		set := body.Operations[0].SetPayload
+		if s.failBatch[set.Points[0]] {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
+		for key, value := range set.Payload {
+			s.points[set.Points[0]][key] = value
+		}
+		_, _ = w.Write([]byte(`{"status":"ok","result":[{"status":"completed"}]}`))
+	default:
+		http.Error(w, "unexpected "+r.Method+" "+r.URL.Path, http.StatusBadRequest)
+	}
+}
+
+const (
+	relinkOlder       = "00000000-0000-5000-8000-000000000001"
+	relinkNewer       = "00000000-0000-5000-8000-000000000002"
+	relinkQuarantined = "00000000-0000-5000-8000-000000000003"
+	relinkOther       = "00000000-0000-5000-8000-000000000009"
+)
+
+func newRelinkServer(t *testing.T) (*Server, *relinkStore, string) {
+	t.Helper()
+	target := PointID("projects", "text")
+	ids := func(values ...interface{}) []interface{} { return values }
+	store := &relinkStore{failBatch: map[string]bool{}, points: map[string]map[string]interface{}{
+		target:      {"text": "text", "namespace": "projects", "lifecycle_state": "historical", "supersedes": ids(relinkOlder)},
+		relinkOlder: {"text": "older", "namespace": "projects", "recall_count": float64(3), "lifecycle_state": "superseded", "superseded_by": ids(relinkOther, target)},
+		relinkNewer: {"text": "newer", "namespace": "work", "lifecycle_state": "current", "supersedes": ids(target)},
+		relinkOther: {"text": "other", "namespace": "projects", "supersedes": ids("unrelated")},
+	}}
+	qs := httptest.NewServer(store)
+	t.Cleanup(qs.Close)
+	es := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`[[0.1,0.2]]`)) }))
+	t.Cleanup(es.Close)
+	return NewServer(qdrant.NewClient(qs.URL, "memory"), embeddings.NewClient(es.URL), NewCache(time.Minute), "u", .97, .6, .9), store, target
+}
+
+func updateText(t *testing.T, s *Server, id, text string) (string, bool) {
+	t.Helper()
+	result, err := s.updateFact(context.Background(), toolRequest(map[string]interface{}{"point_id": id, "new_fact": text}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return toolResultText(t, result), result.IsError
+}
+
+func TestUpdateFactMovesRelationshipsToNewPointID(t *testing.T) {
+	s, store, target := newRelinkServer(t)
+	text, failed := updateText(t, s, target, "text, edited")
+	if failed || !strings.Contains(text, "relinked_facts: 2") {
+		t.Fatalf("update result: %s", text)
+	}
+	updated := PointID("projects", "text, edited")
+	if _, exists := store.points[target]; exists {
+		t.Fatal("old point was not deleted")
+	}
+	if got, want := store.points[relinkOlder]["superseded_by"], []interface{}{relinkOther, updated}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("superseded_by = %v, want %v", got, want)
+	}
+	if got, want := store.points[relinkNewer]["supersedes"], []interface{}{updated}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("cross-namespace supersedes = %v, want %v", got, want)
+	}
+	if got := store.points[relinkOther]["supersedes"]; !reflect.DeepEqual(got, []interface{}{"unrelated"}) {
+		t.Fatalf("unrelated relationship changed: %v", got)
+	}
+	if store.points[relinkOlder]["text"] != "older" || store.points[relinkOlder]["recall_count"] != float64(3) {
+		t.Fatalf("unrelated payload changed: %v", store.points[relinkOlder])
+	}
+}
+
+func TestUpdateFactLeavesQuarantinedReferenceAndReportsIt(t *testing.T) {
+	s, store, target := newRelinkServer(t)
+	store.points[relinkQuarantined] = map[string]interface{}{
+		"namespace": "projects", "supersedes": []interface{}{target}, "maintenance_status": "quarantined",
+		"quarantined_at": "2026-08-01T00:00:00Z", "quarantine_reason": "expired", "quarantine_batch_id": "b",
+	}
+	text, failed := updateText(t, s, target, "text, edited")
+	if failed || !strings.Contains(text, "quarantined_facts_not_relinked: "+relinkQuarantined) {
+		t.Fatalf("update result: %s", text)
+	}
+	if got := store.points[relinkQuarantined]["supersedes"]; !reflect.DeepEqual(got, []interface{}{target}) {
+		t.Fatalf("quarantined payload changed: %v", got)
+	}
+}
+
+func TestUpdateFactRelinkFailureKeepsOldFactAndRetryConverges(t *testing.T) {
+	s, store, target := newRelinkServer(t)
+	store.failBatch[relinkNewer] = true
+	text, failed := updateText(t, s, target, "text, edited")
+	updated := PointID("projects", "text, edited")
+	if !failed || !strings.Contains(text, target) || !strings.Contains(text, updated) {
+		t.Fatalf("update result: %s", text)
+	}
+	if _, exists := store.points[target]; !exists {
+		t.Fatal("old fact was deleted although a relationship still needs it")
+	}
+
+	// Follow the instructions in the error.
+	store.failBatch = nil
+	result, err := s.deleteFact(context.Background(), toolRequest(map[string]interface{}{"point_id": updated}))
+	if err != nil || result.IsError {
+		t.Fatalf("delete new point: %v %v", result, err)
+	}
+	if text, failed := updateText(t, s, target, "text, edited"); failed {
+		t.Fatalf("retry failed: %s", text)
+	}
+	for id, field := range map[string]string{relinkOlder: "superseded_by", relinkNewer: "supersedes"} {
+		for _, value := range store.points[id][field].([]interface{}) {
+			if value == target {
+				t.Fatalf("%s still references the deleted fact", id)
+			}
+		}
+	}
+}
+
+func TestUpdateFactWritesNothingWhenReferencesAreUncertain(t *testing.T) {
+	t.Run("lookup failed", func(t *testing.T) {
+		s, store, target := newRelinkServer(t)
+		store.failFind = true
+		if text, failed := updateText(t, s, target, "text, edited"); !failed || store.writes != 0 {
+			t.Fatalf("writes=%d result=%s", store.writes, text)
+		}
+	})
+	t.Run("reference appeared in an unlocked namespace", func(t *testing.T) {
+		s, store, target := newRelinkServer(t)
+		store.onScroll = func(call int, points map[string]map[string]interface{}) {
+			if call == 2 {
+				points[relinkQuarantined] = map[string]interface{}{"namespace": "late", "supersedes": []interface{}{target}}
+			}
+		}
+		if text, failed := updateText(t, s, target, "text, edited"); !failed || !strings.Contains(text, "retry") || store.writes != 0 {
+			t.Fatalf("writes=%d result=%s", store.writes, text)
+		}
+	})
+}
+
+func TestReplaceRelationshipIDDoesNotDuplicate(t *testing.T) {
+	got, changed := replaceRelationshipID([]interface{}{"new", "old", "x"}, "old", "new")
+	if !changed || !reflect.DeepEqual(got, []interface{}{"new", "x"}) {
+		t.Fatalf("got %v changed=%v", got, changed)
+	}
+}
+
+func TestMutateFactInvalidatesRecallCache(t *testing.T) {
+	s, _, _ := newRelinkServer(t)
+	s.cache.SetRecall("key", RecallFactsResult{})
+	if err := s.MutateFact("projects", func() error {
+		if s.factMutationMu[mutationStripe("projects")].TryLock() {
+			t.Error("namespace was not locked")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.cache.GetRecall("key"); ok {
+		t.Fatal("cache was not invalidated")
+	}
+}

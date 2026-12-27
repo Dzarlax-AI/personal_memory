@@ -114,6 +114,7 @@ type Handler struct {
 	historyTimeout     time.Duration
 	aiReviewConfig     *aipolicy.Config
 	aiReviewOrigin     string
+	mutateFact         FactMutator
 
 	docChunks *qdrant.Client
 	docsDir   string
@@ -137,6 +138,10 @@ type documentsRefresh struct {
 	err  error
 }
 
+// FactMutator runs a fact write under the memory server's namespace lock and
+// invalidates its recall cache afterwards.
+type FactMutator func(namespace string, mutate func() error) error
+
 func NewHandler(qc *qdrant.Client, defaultThreshold float64) *Handler {
 	h := &Handler{
 		qdrant:             qc,
@@ -144,12 +149,20 @@ func NewHandler(qc *qdrant.Client, defaultThreshold float64) *Handler {
 		duplicateThreshold: 0.90,
 		defaultMaxEdges:    500,
 		historyTimeout:     vizComputationTimeout,
+		mutateFact:         func(_ string, mutate func() error) error { return mutate() },
 	}
 	html, err := buildShellHTML()
 	if err != nil {
 		panic(fmt.Errorf("viz: build shell html: %w", err))
 	}
 	h.composedHTML = html
+	return h
+}
+
+// WithFactMutator makes dashboard writes cooperate with the memory server that
+// shares this process.
+func (h *Handler) WithFactMutator(mutator FactMutator) *Handler {
+	h.mutateFact = mutator
 	return h
 }
 
@@ -866,6 +879,8 @@ func writeInternalError(w http.ResponseWriter, message string) {
 	http.Error(w, message, http.StatusInternalServerError)
 }
 
+var errFactChanged = errors.New("fact changed during tag update")
+
 func (h *Handler) apiUpdateFactTags(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("X-Viz-Action") != "update-tags" {
 		http.Error(w, "missing X-Viz-Action header", http.StatusForbidden)
@@ -913,7 +928,23 @@ func (h *Handler) apiUpdateFactTags(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "fact not found", http.StatusNotFound)
 		return
 	}
-	if err := h.qdrant.SetPayload(r.Context(), id, map[string]interface{}{"tags": tags, "primary_tag": primaryTag}); err != nil {
+	namespace, _ := point.Payload["namespace"].(string)
+	err = h.mutateFact(namespace, func() error {
+		// Re-read under the lock: update_fact may have replaced this point.
+		current, found, err := h.qdrant.Get(r.Context(), id)
+		if err != nil {
+			return err
+		}
+		if currentNamespace, _ := current.Payload["namespace"].(string); !found || !maintenance.IsActive(current.Payload) || currentNamespace != namespace {
+			return errFactChanged
+		}
+		return h.qdrant.SetPayload(r.Context(), id, map[string]interface{}{"tags": tags, "primary_tag": primaryTag})
+	})
+	if errors.Is(err, errFactChanged) {
+		http.Error(w, "fact changed; refresh and retry", http.StatusConflict)
+		return
+	}
+	if err != nil {
 		writeInternalError(w, "unable to update fact tags")
 		return
 	}

@@ -324,6 +324,20 @@ func (b *Backend) validateVectors(vs [][]float32) ([][]float32, error) {
 	}
 	return vs, nil
 }
+
+// Probe checks reachability without generating embeddings. checked is false for
+// metered cloud providers, which are never contacted for a health check.
+func (b *Backend) Probe(ctx context.Context) (checked bool, err error) {
+	switch b.cfg.Provider {
+	case "tei":
+		return b.tei.Probe(ctx)
+	case "llamacpp":
+		return true, b.probeLlama(ctx)
+	default:
+		return false, nil
+	}
+}
+
 func (b *Backend) Describe(ctx context.Context) (Descriptor, error) {
 	d := Descriptor{SchemaVersion: 2, Provider: b.cfg.Provider, Model: b.cfg.Model, Revision: b.cfg.Revision, InputProfile: b.cfg.InputProfile, Dimensions: b.cfg.Dimensions, Normalization: "l2"}
 	if b.cfg.Provider == "tei" {
