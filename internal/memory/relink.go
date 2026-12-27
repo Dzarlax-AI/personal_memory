@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Dzarlax-AI/personal-memory/internal/memory/lifecycle"
 	"github.com/Dzarlax-AI/personal-memory/internal/qdrant"
 )
 
@@ -31,11 +32,15 @@ type relinkPlan struct {
 
 // factReferences returns every fact, in any namespace, whose lifecycle
 // relationships mention pointID.
+//
+// Stored relationship IDs may be strings, padded strings, or legacy numbers, and
+// a Qdrant value match is exact and typed. So the filter only selects facts that
+// have relationships at all, and IDs are compared here in normalized form.
 func (s *Server) factReferences(ctx context.Context, pointID string) ([]qdrant.ScrollPoint, error) {
 	should := make([]map[string]interface{}, 0, len(relationshipFields))
 	for _, field := range relationshipFields {
 		should = append(should, map[string]interface{}{
-			"key": field, "match": map[string]interface{}{"value": pointID},
+			"must_not": []map[string]interface{}{{"is_empty": map[string]interface{}{"key": field}}},
 		})
 	}
 	points, err := s.qdrant.ScrollAllWithPayload(ctx, map[string]interface{}{"should": should}, relinkPayloadFields, false)
@@ -44,11 +49,23 @@ func (s *Server) factReferences(ctx context.Context, pointID string) ([]qdrant.S
 	}
 	references := points[:0]
 	for _, point := range points {
-		if point.ID != pointID {
+		if point.ID != pointID && mentionsPoint(point.Payload, pointID) {
 			references = append(references, point)
 		}
 	}
 	return references, nil
+}
+
+func mentionsPoint(payload map[string]interface{}, pointID string) bool {
+	for _, field := range relationshipFields {
+		values, _ := payload[field].([]interface{})
+		for _, value := range values {
+			if id, err := lifecycle.NormalizePointID(value); err == nil && id == pointID {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func referenceNamespaces(references []qdrant.ScrollPoint) []string {
@@ -103,12 +120,12 @@ func replaceRelationshipID(raw interface{}, oldID, newID string) ([]interface{},
 	changed, hasNew := false, false
 	result := make([]interface{}, 0, len(values))
 	for _, value := range values {
-		id, isString := value.(string)
-		if isString && strings.TrimSpace(id) == oldID {
+		id, err := lifecycle.NormalizePointID(value)
+		if err == nil && id == oldID {
 			changed = true
 			value, id = newID, newID
 		}
-		if isString && id == newID {
+		if err == nil && id == newID {
 			if hasNew {
 				continue
 			}

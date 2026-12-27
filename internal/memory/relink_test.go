@@ -3,6 +3,7 @@ package memory
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -52,8 +53,9 @@ func (s *relinkStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Filter struct {
 				Should []struct {
-					Key   string
-					Match struct{ Value string }
+					MustNot []struct {
+						IsEmpty struct{ Key string } `json:"is_empty"`
+					} `json:"must_not"`
 				}
 			}
 		}
@@ -62,10 +64,8 @@ func (s *relinkStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for pointID, payload := range s.points {
 			hit := false
 			for _, condition := range body.Filter.Should {
-				values, _ := payload[condition.Key].([]interface{})
-				for _, value := range values {
-					hit = hit || value == condition.Match.Value
-				}
+				values, _ := payload[condition.MustNot[0].IsEmpty.Key].([]interface{})
+				hit = hit || len(values) > 0
 			}
 			if hit {
 				matched = append(matched, map[string]interface{}{"id": pointID, "payload": payload})
@@ -85,10 +85,10 @@ func (s *relinkStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ok()
 	case id == "delete":
 		s.writes++
-		var body struct{ Points []string }
+		var body struct{ Points []interface{} }
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		for _, pointID := range body.Points {
-			delete(s.points, pointID)
+			delete(s.points, fmt.Sprint(pointID))
 		}
 		ok()
 	case id == "batch":
@@ -259,5 +259,36 @@ func TestMutateFactInvalidatesRecallCache(t *testing.T) {
 	}
 	if _, ok := s.cache.GetRecall("key"); ok {
 		t.Fatal("cache was not invalidated")
+	}
+}
+
+// lifecycle.Parse accepts numeric and padded relationship IDs, so an update must
+// follow those references too instead of leaving them pointing at a deleted fact.
+func TestUpdateFactRelinksEveryAcceptedIDForm(t *testing.T) {
+	s, store, _ := newRelinkServer(t)
+	store.points = map[string]map[string]interface{}{
+		"42":        {"text": "legacy", "namespace": "projects"},
+		relinkOlder: {"text": "numeric", "namespace": "projects", "lifecycle_state": "superseded", "superseded_by": []interface{}{float64(7), float64(42)}},
+		relinkNewer: {"text": "padded", "namespace": "work", "supersedes": []interface{}{" 42 ", "42"}},
+		relinkOther: {"text": "other", "namespace": "projects", "supersedes": []interface{}{float64(420)}},
+	}
+	text, isError := updateText(t, s, "42", "legacy revised")
+	if isError || !strings.Contains(text, "relinked_facts: 2") {
+		t.Fatalf("result = %q error=%v", text, isError)
+	}
+	newID := PointID("projects", "legacy revised")
+	if _, exists := store.points["42"]; exists {
+		t.Fatal("old point still exists")
+	}
+	for id, want := range map[string]map[string]interface{}{
+		relinkOlder: {"superseded_by": []interface{}{float64(7), newID}},
+		relinkNewer: {"supersedes": []interface{}{newID}},
+		relinkOther: {"supersedes": []interface{}{float64(420)}},
+	} {
+		for field, value := range want {
+			if got := store.points[id][field]; !reflect.DeepEqual(got, value) {
+				t.Errorf("%s %s = %#v, want %#v", id, field, got, value)
+			}
+		}
 	}
 }

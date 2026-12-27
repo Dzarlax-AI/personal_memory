@@ -63,7 +63,7 @@ func TestSearchQueryEndpointAgainstQdrant(t *testing.T) {
 
 // TestSnapshotTimeAndRelationshipFilterAgainstQdrant pins two server behaviours
 // that unit-test fakes can only assume: the snapshot creation_time format, and
-// matching one element of a payload array with a partial payload selector.
+// selecting only points that have relationships, with typed IDs left intact.
 func TestSnapshotTimeAndRelationshipFilterAgainstQdrant(t *testing.T) {
 	qdrantURL := os.Getenv("QDRANT_TEST_URL")
 	if qdrantURL == "" {
@@ -101,21 +101,22 @@ func TestSnapshotTimeAndRelationshipFilterAgainstQdrant(t *testing.T) {
 
 	const target, referencing, unrelated = "00000000-0000-5000-8000-000000000001", "00000000-0000-5000-8000-000000000002", "00000000-0000-5000-8000-000000000003"
 	for _, point := range []Point{
-		{ID: referencing, Vector: []float32{1, 0}, Payload: map[string]any{"text": "private", "superseded_by": []string{unrelated, target}}},
-		{ID: unrelated, Vector: []float32{0, 1}, Payload: map[string]any{"text": "other", "supersedes": []string{referencing}}},
+		{ID: referencing, Vector: []float32{1, 0}, Payload: map[string]any{"text": "private", "superseded_by": []any{42, " " + target + " "}}},
+		{ID: unrelated, Vector: []float32{0, 1}, Payload: map[string]any{"text": "other", "supersedes": []string{}}},
+		{ID: target, Vector: []float32{0, 1}, Payload: map[string]any{"text": "none"}},
 	} {
 		if err := client.Upsert(ctx, point); err != nil {
 			t.Fatal(err)
 		}
 	}
 	points, err := client.ScrollAllWithPayload(ctx, map[string]any{"should": []map[string]any{
-		{"key": "supersedes", "match": map[string]any{"value": target}},
-		{"key": "superseded_by", "match": map[string]any{"value": target}},
+		{"must_not": []map[string]any{{"is_empty": map[string]any{"key": "supersedes"}}}},
+		{"must_not": []map[string]any{{"is_empty": map[string]any{"key": "superseded_by"}}}},
 	}}, []string{"supersedes", "superseded_by"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]any{"superseded_by": []any{unrelated, target}}
+	want := map[string]any{"superseded_by": []any{float64(42), " " + target + " "}}
 	if len(points) != 1 || points[0].ID != referencing || !reflect.DeepEqual(points[0].Payload, want) {
 		t.Fatalf("references = %+v", points)
 	}
