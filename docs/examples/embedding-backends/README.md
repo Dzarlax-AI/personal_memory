@@ -25,8 +25,8 @@ After preparing the new collections, change both bindings in one configuration:
   graph and default duplicate suggestions for an opt-in profile.
 
 No universal Gemma production thresholds are claimed here. E5's defaults are not
-silently carried over. A brief, private fact-pair/mutation safety review determines
-these values before production cutover; this is not another multi-hour soak.
+silently carried over. After migrating facts, `--mode calibrate` suggests the
+values from your own collection. Review them before production cutover.
 A nonlegacy memory binding without the values and basis fails configuration loading.
 
 All active collections are inspected before any identity creation/adoption. A
@@ -117,6 +117,37 @@ Verification checks source freshness, target ownership/identity, exact payload/I
 hash, point count and finite nonzero vectors of the correct dimension. Any source
 change invalidates the manifest. This is not a concurrent-write CAS guarantee:
 writers must stay stopped through final verification and configuration switching.
+
+### Suggest fact thresholds
+
+Similarity scales differ between models, so thresholds from one model do not fit
+another. Calibrate the migrated fact collection before switching to it:
+
+```sh
+personal-memory-migrate-embeddings --profiles-file /config/embedding-profiles.json \
+  --profile gemma --mode calibrate --source memory_gemma2_v1
+```
+
+The command only reads the collection and prints JSON. Review it, then copy
+`thresholds` into `bindings.memory.thresholds`. The server never recalculates
+thresholds by itself, so behavior does not drift as facts are added.
+
+| Threshold | Rule |
+| --- | --- |
+| `related` | The closest 0.5% of fact pairs. |
+| `viz` | The closest 0.3% of fact pairs. |
+| `dedup` | 99% of facts still match after a change to their final punctuation. |
+| `mutation` | If a fact is absent, its text selects another fact in at most 1% of cases. |
+
+The rules use up to 2,000 facts for pairs and 300 facts for samples. The command
+embeds each sample twice with the profile's provider, so a cloud provider receives
+those texts. The output contains counts and similarities, never fact text.
+
+Calibration refuses when the collection has fewer than 200 active facts, when a
+different model built it, or when the model does not separate the cases. Set the
+thresholds by hand then. In `evidence`, check `stored_pairs_at_or_above_dedup`:
+these stored pairs are similar enough to count as duplicates. The rules were
+checked on a small number of collections, so treat the result as a starting point.
 
 Start the server with both Gemma bindings together and run authenticated MCP
 initialize/tools-list, a fact store/recall/update/exact-ID lifecycle path, document

@@ -51,7 +51,7 @@ cmd/
   maintenance/             — manifest-bound lifecycle maintenance analyzer/actions
   eval-memory/main.go      — schema-v3 retrieval runner, comparison gate, and TEI materializer
   migrate-memory-lifecycle/ — dry-run/apply/rollback lifecycle migration
-  migrate-embeddings/       — manifest-bound embedding transfer into new collections
+  migrate-embeddings/       — manifest-bound embedding transfer into new collections, threshold calibration
 internal/
   config/                  — env vars → struct
   middleware/auth.go       — X-API-Key + Bearer auth
@@ -224,7 +224,7 @@ Never hardcode credentials. Use `.env` file (excluded from git).
 - Preflights every active collection before any metadata write; non-empty legacy collections require one-shot explicit adoption
 - Stored mismatches always fail startup and cannot be overridden by the adoption flag
 - Embedding identity includes provider, model, dimensions, normalization and versioned input profile. The legacy path accepts only `legacy-raw-v1`; opt-in backend profiles wire purpose-aware embedding through memory and RAG. New providers use identity schema 2; legacy TEI schema 1 remains compatible.
-- Nonlegacy memory bindings require calibrated dedup/related/mutation/viz thresholds plus a basis; nonlegacy hierarchical RAG requires a folder threshold. Identity mismatches fail startup. `cmd/migrate-embeddings` prepares/applies/verifies manifest-bound transfers into new collections with stopped writers; after new writes, rollback requires reverse migration or source-based document rebuild, never a stale binding switch. See `docs/examples/embedding-backends/README.md`.
+- Nonlegacy memory bindings require calibrated dedup/related/mutation/viz thresholds plus a basis; nonlegacy hierarchical RAG requires a folder threshold. Identity mismatches fail startup. `cmd/migrate-embeddings` prepares/applies/verifies manifest-bound transfers into new collections with stopped writers; after new writes, rollback requires reverse migration or source-based document rebuild, never a stale binding switch. `--mode calibrate` is read-only and suggests the four fact thresholds from an already migrated collection; it refuses below 200 active facts or on an identity mismatch, prints no fact text, and never changes configuration. See `docs/examples/embedding-backends/README.md`.
 
 ### eval and retrieval
 - `cmd/eval-memory` supports deterministic precomputed `fixture`, TEI-backed `tei-fixture`, and read-only `live` sources, plus strict schema-v3 materialization with mode-`0600` output.

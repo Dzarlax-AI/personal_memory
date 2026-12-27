@@ -33,7 +33,8 @@ never embedded in the JSON. Cloud selection sends the selected input to the
 provider and requires permission for that data; there is no provider fallback.
 
 Nonlegacy memory bindings require explicit `dedup`, `related`, `mutation`, and
-`viz` thresholds and a calibration `basis`. Nonlegacy hierarchical RAG requires
+`viz` thresholds and a calibration `basis`. The migration command suggests them
+with `--mode calibrate`. Nonlegacy hierarchical RAG requires
 `folder_threshold`. The binding thresholds override the corresponding legacy
 threshold variables. Provider/model/input-profile/dimension changes require
 matching new collections and an explicit migration; startup refuses an identity

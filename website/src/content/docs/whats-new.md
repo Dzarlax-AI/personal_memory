@@ -17,6 +17,13 @@ description: Unreleased context-correctness improvements and upgrade notes.
 
 Links broken by earlier updates are not repaired automatically.
 
+## Unreleased: threshold calibration
+
+- `personal-memory-migrate-embeddings --mode calibrate` suggests the `dedup`,
+  `related`, `mutation`, and `viz` thresholds for a new embedding model from your
+  own facts. It only reads the collection. You review the values and add them to
+  the profiles file. It requires at least 200 active facts.
+
 ## Unreleased: MCP and Qdrant versions
 
 - The server supports the stateless MCP `2026-07-28` protocol. Clients that
