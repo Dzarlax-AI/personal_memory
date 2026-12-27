@@ -87,18 +87,18 @@ func TestMaintenanceCollectionSelectionDoesNotReadCloudKeys(t *testing.T) {
 	}
 }
 
-func TestEmbeddingNoMatchThresholdIsOptionalAndBounded(t *testing.T) {
+func TestEmbeddingWeakMatchThresholdIsOptionalAndBounded(t *testing.T) {
 	for _, tt := range []struct {
 		field string
 		want  float64
 		valid bool
 	}{
 		{"", 0, true},
-		{`"no_match":0.7,`, .7, true},
-		{`"no_match":1,`, 1, true},
-		{`"no_match":0,`, 0, false},
-		{`"no_match":-0.1,`, 0, false},
-		{`"no_match":1.1,`, 0, false},
+		{`"weak_match":0.7,`, .7, true},
+		{`"weak_match":1,`, 1, true},
+		{`"weak_match":0,`, 0, false},
+		{`"weak_match":-0.1,`, 0, false},
+		{`"weak_match":1.1,`, 0, false},
 	} {
 		path := filepath.Join(t.TempDir(), "profiles.json")
 		data := strings.Replace(testProfiles, `"thresholds":{`, `"thresholds":{`+tt.field, 1)
@@ -113,8 +113,8 @@ func TestEmbeddingNoMatchThresholdIsOptionalAndBounded(t *testing.T) {
 		if err := c.validateEmbeddingBindings(false); (err == nil) != tt.valid {
 			t.Fatalf("%q: validation error = %v", tt.field, err)
 		}
-		if tt.valid && c.RecallNoMatchThreshold != tt.want {
-			t.Fatalf("%q: threshold = %v, want %v", tt.field, c.RecallNoMatchThreshold, tt.want)
+		if tt.valid && c.RecallWeakMatchThreshold != tt.want {
+			t.Fatalf("%q: threshold = %v, want %v", tt.field, c.RecallWeakMatchThreshold, tt.want)
 		}
 	}
 }

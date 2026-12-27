@@ -9,11 +9,11 @@ description: Unreleased context-correctness improvements and upgrade notes.
   0.02 of the best current match. Previously any canonical fact in the candidate
   pool ranked ahead of every ordinary fact, even when it was barely related to
   the query. Stored facts and similarity scores do not change.
-- `recall_facts` can now say that nothing matches. Set the optional `no_match`
+- `recall_facts` can now flag a weak result. Set the optional `weak_match`
   threshold of the memory embedding binding. When the best match scores lower,
-  the result has no facts and `no_confident_match: true`. Without the setting,
-  recall behaves as before. Older versions reject a profiles file that contains
-  `no_match`, so remove it before rolling back.
+  the result contains `weak_match: true`, and its facts may not answer the query.
+  Without the setting, recall behaves as before. Older versions reject a profiles
+  file that contains `weak_match`, so remove it before rolling back.
 
 ## Unreleased: duplicate detection
 

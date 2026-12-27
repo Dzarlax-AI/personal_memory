@@ -22,19 +22,19 @@ import (
 )
 
 type Server struct {
-	aiMu                   sync.RWMutex
-	ai                     *aiRuntime
-	qdrant                 *qdrant.Client
-	embed                  embeddings.Embedder
-	cache                  *Cache
-	user                   string
-	dedupThreshold         float64
-	relatedFactLow         float64
-	mutationMatchThreshold float64
-	recallNoMatchThreshold float64
-	factMutationMu         [mutationStripeCount]sync.Mutex
-	recallCounterMu        sync.Mutex
-	recallCounter          *recallCounter
+	aiMu                     sync.RWMutex
+	ai                       *aiRuntime
+	qdrant                   *qdrant.Client
+	embed                    embeddings.Embedder
+	cache                    *Cache
+	user                     string
+	dedupThreshold           float64
+	relatedFactLow           float64
+	mutationMatchThreshold   float64
+	recallWeakMatchThreshold float64
+	factMutationMu           [mutationStripeCount]sync.Mutex
+	recallCounterMu          sync.Mutex
+	recallCounter            *recallCounter
 }
 
 const mutationStripeCount = 64
@@ -222,7 +222,7 @@ func (s *Server) RegisterTools(srv *server.MCPServer) {
 	), s.storeFact)
 
 	srv.AddTool(mcp.NewTool("recall_facts",
-		mcp.WithDescription("Semantic search for facts with explicit lifecycle intent. lifecycle_mode defaults to current; history returns valid current and non-current context, as_of applies its date only as the expiry reference and does not infer historical intervals, and include_all returns every valid lifecycle state. Disputed facts are marked uncertain. no_confident_match=true with no facts means the nearest stored facts are not similar enough to answer."),
+		mcp.WithDescription("Semantic search for facts with explicit lifecycle intent. lifecycle_mode defaults to current; history returns valid current and non-current context, as_of applies its date only as the expiry reference and does not infer historical intervals, and include_all returns every valid lifecycle state. Disputed facts are marked uncertain. weak_match=true means no stored fact is clearly similar, so the returned facts may not answer the query."),
 		mcp.WithOutputSchema[RecallFactsResult](),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithDestructiveHintAnnotation(false),
@@ -738,7 +738,7 @@ type RecallFactsResult struct {
 	Count                    int                 `json:"count"`
 	LifecycleMode            RecallLifecycleMode `json:"lifecycle_mode"`
 	AsOf                     string              `json:"as_of,omitempty"`
-	NoConfidentMatch         bool                `json:"no_confident_match,omitempty"`
+	WeakMatch                bool                `json:"weak_match,omitempty"`
 	CandidateWindowSaturated bool                `json:"candidate_window_saturated"`
 	Facts                    []RecallFact        `json:"facts"`
 }
@@ -1054,20 +1054,7 @@ func (s *Server) recallFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp
 	results = activeSearchPoints(results)
 
 	candidates := presentLifecycleRecallCandidates(results, lifecycleOptions, time.Now())
-	if belowRecallThreshold(candidates, s.recallNoMatchThreshold) {
-		// Facts outside the window score even lower, so saturation cannot hide a
-		// confident match. Nothing is sent to optional AI ranking or counted.
-		result := RecallFactsResult{
-			LifecycleMode:    lifecycleOptions.normalizedMode(),
-			AsOf:             lifecycleOptions.AsOf,
-			NoConfidentMatch: true,
-			Facts:            []RecallFact{},
-		}
-		if flight != nil {
-			s.cache.FinishRecall(cacheKey, flight, &result)
-		}
-		return mcp.NewToolResultStructured(result, formatRecallFactsResult(result)), nil
-	}
+	weakMatch := weakRecallMatch(candidates, s.recallWeakMatchThreshold)
 	baselineCandidates := append([]lifecycleRecallCandidate{}, candidates...)
 	candidates, aiOutcome, aiErr := s.aiRerank(ctx, query, namespace, tags, lifecycleOptions, candidates)
 	if aiErr != nil {
@@ -1080,6 +1067,7 @@ func (s *Server) recallFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp
 		AI:                       aiOutcome,
 		LifecycleMode:            lifecycleOptions.normalizedMode(),
 		AsOf:                     lifecycleOptions.AsOf,
+		WeakMatch:                weakMatch,
 		CandidateWindowSaturated: candidateWindowSaturated,
 		Facts:                    make([]RecallFact, 0, len(candidates)),
 	}
@@ -1114,15 +1102,15 @@ func (s *Server) recallFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp
 	return mcp.NewToolResultStructured(result, formatRecallFactsResult(result)), nil
 }
 
-// SetRecallNoMatchThreshold makes recall_facts return no facts when even the best
-// eligible match scores lower. Zero disables it. Call it before serving requests.
-func (s *Server) SetRecallNoMatchThreshold(threshold float64) {
-	s.recallNoMatchThreshold = threshold
+// SetRecallWeakMatchThreshold makes recall_facts flag a result whose best eligible
+// match scores lower. Zero disables it. Call it before serving requests.
+func (s *Server) SetRecallWeakMatchThreshold(threshold float64) {
+	s.recallWeakMatchThreshold = threshold
 }
 
-// belowRecallThreshold judges only the best candidate. Weaker facts still
-// accompany a confident match, and an empty pool is an ordinary empty result.
-func belowRecallThreshold(candidates []lifecycleRecallCandidate, threshold float64) bool {
+// weakRecallMatch judges only the best candidate by vector similarity. The facts
+// are still returned, because a correct answer can score below any useful limit.
+func weakRecallMatch(candidates []lifecycleRecallCandidate, threshold float64) bool {
 	if threshold <= 0 || len(candidates) == 0 {
 		return false
 	}
@@ -2135,15 +2123,15 @@ func (s *Server) OperationalContextHandler() http.HandlerFunc {
 
 func formatRecallFactsResult(result RecallFactsResult) string {
 	if len(result.Facts) == 0 {
-		if result.NoConfidentMatch {
-			return "No matching facts: the nearest stored facts are not similar enough to answer this query."
-		}
 		if result.CandidateWindowSaturated {
 			return "No facts found. Candidate window saturated; results may be incomplete."
 		}
 		return "No facts found."
 	}
 	lines := make([]string, 0, len(result.Facts))
+	if result.WeakMatch {
+		lines = append(lines, "Weak match: no stored fact is clearly similar to this query; the facts below may not answer it.")
+	}
 	for _, fact := range result.Facts {
 		tagsList := formatTagsList(fact.Tags)
 		primary := formatPrimaryTag(fact.PrimaryTag)
