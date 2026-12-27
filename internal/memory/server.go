@@ -697,6 +697,9 @@ type ImportFactItemResult struct {
 	PointID   string                `json:"point_id,omitempty"`
 	Message   string                `json:"message,omitempty"`
 	Duplicate *RelatedFactCandidate `json:"duplicate,omitempty"`
+	// RelatedFacts holds facts similar enough to be duplicates that did not block
+	// the item, such as the same statement with another number.
+	RelatedFacts []RelatedFactCandidate `json:"related_facts,omitempty"`
 }
 
 type ImportFactsResult struct {
@@ -793,6 +796,9 @@ func formatImportFactsResult(result ImportFactsResult) string {
 		if outcome.Duplicate != nil {
 			lines = append(lines, formatRelatedCandidate(*outcome.Duplicate))
 		}
+		for _, candidate := range outcome.RelatedFacts {
+			lines = append(lines, "  related: "+formatRelatedCandidate(candidate))
+		}
 	}
 	return strings.Join(lines, "\n")
 }
@@ -803,6 +809,31 @@ func formatFindRelatedResult(result FindRelatedResult) string {
 		lines = append(lines, formatRelatedCandidate(candidate))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// maxDuplicatePreflightCandidates bounds the second, wider duplicate search.
+const maxDuplicatePreflightCandidates = 1000
+
+// duplicatePreflight looks for a stored duplicate of fact in one namespace.
+// Superseded facts and facts with other numbers do not block a write, so a series
+// of them, such as daily readings, can fill the first search window. One wider
+// search then covers the rest. The result is inconclusive when that window is also
+// full or its search fails. An error of the first search is returned for the
+// caller's fail-open handling.
+func (s *Server) duplicatePreflight(ctx context.Context, vec []float32, namespace, fact string) (duplicate *RelatedFactCandidate, related []RelatedFactCandidate, inconclusive bool, err error) {
+	low := s.dedupThreshold
+	filters := activeMemoryFilters(s.buildFilters(nil, namespace))
+	for attempt, limit := range []int{lifecycleCandidateLimit(relatedFactResultLimit), maxDuplicatePreflightCandidates} {
+		points, err := s.qdrant.Search(ctx, vec, limit, filters, &low)
+		if err != nil {
+			return nil, nil, attempt > 0, err
+		}
+		duplicate, related = selectRelatedCandidates(fact, activeSearchPoints(points), s.relatedFactLow, s.dedupThreshold, relatedFactResultLimit)
+		if duplicate != nil || len(points) < limit {
+			return duplicate, related, false, nil
+		}
+	}
+	return nil, nil, true, nil
 }
 
 func (s *Server) storeFact(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -870,20 +901,14 @@ func (s *Server) storeFact(ctx context.Context, req mcp.CallToolRequest) (*mcp.C
 		return toolResult, nil
 	}
 
-	dedupLimit := lifecycleCandidateLimit(relatedFactResultLimit)
-	dedupLow := s.dedupThreshold
-	dedupCandidates, dedupErr := s.qdrant.Search(ctx, vec, dedupLimit, activeMemoryFilters(s.buildFilters(nil, namespace)), &dedupLow)
-	var duplicate *RelatedFactCandidate
+	duplicate, _, inconclusive, dedupErr := s.duplicatePreflight(ctx, vec, namespace, fact)
+	if inconclusive {
+		return mcp.NewToolResultError("duplicate preflight inconclusive; candidate limit reached"), nil
+	}
 	if dedupErr != nil {
 		// Preserve the existing fail-open behavior: availability of duplicate
 		// preflight must not make the memory write path unavailable.
 		slog.Warn("dedup search failed", "error", dedupErr)
-	} else {
-		dedupCandidates = activeSearchPoints(dedupCandidates)
-		duplicate, _ = selectRelatedCandidates(fact, dedupCandidates, s.relatedFactLow, s.dedupThreshold, relatedFactResultLimit)
-		if duplicate == nil && len(dedupCandidates) == dedupLimit {
-			return mcp.NewToolResultError("duplicate preflight inconclusive; candidate limit reached"), nil
-		}
 	}
 
 	relatedFacts := []RelatedFactCandidate{}
@@ -1630,29 +1655,18 @@ func (s *Server) importFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp
 			// store_fact semantics. Search failures preserve the existing
 			// fail-open import behavior, while a saturated non-blocking window
 			// is inconclusive.
-			dedupLimit := lifecycleCandidateLimit(relatedFactResultLimit)
-			dedupLow := s.dedupThreshold
-			existing, searchErr := s.qdrant.Search(
-				ctx,
-				candidate.vector,
-				dedupLimit,
-				activeMemoryFilters(s.buildFilters(nil, candidate.namespace)),
-				&dedupLow,
-			)
-			if searchErr == nil {
-				existing = activeSearchPoints(existing)
-				duplicate, _ := selectRelatedCandidates(candidate.text, existing, s.relatedFactLow, s.dedupThreshold, relatedFactResultLimit)
-				if duplicate != nil {
-					outcome.Status = "duplicate"
-					outcome.Message = "semantic duplicate blocks import"
-					outcome.Duplicate = duplicate
-					return false
-				}
-				if len(existing) == dedupLimit {
-					outcome.Status = "inconclusive"
-					outcome.Message = "duplicate preflight candidate limit reached"
-					return false
-				}
+			duplicate, related, inconclusive, _ := s.duplicatePreflight(ctx, candidate.vector, candidate.namespace, candidate.text)
+			if inconclusive {
+				outcome.Status = "inconclusive"
+				outcome.Message = "duplicate preflight candidate limit reached"
+				return false
+			}
+			outcome.RelatedFacts = related
+			if duplicate != nil {
+				outcome.Status = "duplicate"
+				outcome.Message = "semantic duplicate blocks import"
+				outcome.Duplicate = duplicate
+				return false
 			}
 
 			payload := map[string]interface{}{
@@ -1705,7 +1719,7 @@ func (s *Server) importFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp
 			outcome.Message = ""
 			return true
 		})
-		setOutcome(candidate.itemIndex, outcome.Status, outcome.PointID, outcome.Message, outcome.Duplicate)
+		outcomesByIndex[candidate.itemIndex] = outcome
 		if outcome.Status == "stored" {
 			imported++
 		}

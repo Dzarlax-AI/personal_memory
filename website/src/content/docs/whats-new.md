@@ -5,17 +5,20 @@ description: Unreleased context-correctness improvements and upgrade notes.
 
 ## Unreleased: recall ranking
 
-- `recall_facts` ranks a canonical fact first only when its similarity is within
-  0.02 of the best current match. Previously any canonical fact in the candidate
+- `recall_facts` prefers a canonical fact over ordinary facts only when its
+  similarity is within 0.02 of the best current match. Previously any canonical fact in the candidate
   pool ranked ahead of every ordinary fact, even when it was barely related to
   the query. Stored facts and similarity scores do not change.
 
 ## Unreleased: duplicate detection
 
 - `store_fact` and `import_facts` no longer reject a fact as a duplicate when its
-  numbers differ from the stored one, for example a new version, date, or amount.
+  digits differ from the stored one, for example a new version, date, or amount.
   The stored fact is returned in `related_facts` instead. The same value written
-  in another format, such as `1,000` and `1000`, also counts as different.
+  in another format, such as `1,000` and `1000`, also counts as different. A
+  changed sign alone, such as `-5` and `5`, is not detected.
+- A long series of similar facts with different numbers no longer blocks new
+  facts. The duplicate check now looks at up to 1,000 similar facts, not 20.
 
 ## Unreleased: reliability
 

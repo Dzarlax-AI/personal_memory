@@ -442,7 +442,7 @@ func executeQueriesTimed(ctx context.Context, dataset *Dataset, clients collecti
 				}
 			}
 			hybridOrder := dataset.Configuration.RetrievalStrategy == RetrievalHybridRRF
-			presentation := presentFactCandidatesWithOrder(query, evidencePoints, now, hybridOrder)
+			presentation := presentFactEvidence(query, evidencePoints, points, now, hybridOrder)
 			if broadLifecycleSearch {
 				items = presentFactCandidatesWithOrder(query, points, now, hybridOrder).results
 			} else {

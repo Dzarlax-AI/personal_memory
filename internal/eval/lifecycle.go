@@ -238,6 +238,12 @@ func presentFactCandidates(query Query, points []qdrant.Point, now time.Time) pr
 }
 
 func presentFactCandidatesWithOrder(query Query, points []qdrant.Point, now time.Time, preserveSemanticOrder bool) presentedFacts {
+	return presentFactEvidence(query, points, points, now, preserveSemanticOrder)
+}
+
+// presentFactEvidence presents points but decides canonical preference from the
+// retrieved pool only. Points fetched by exact ID as extra evidence have no score.
+func presentFactEvidence(query Query, points, retrieved []qdrant.Point, now time.Time, preserveSemanticOrder bool) presentedFacts {
 	reference := now.UTC()
 	if query.EffectiveIntent() == QueryIntentAsOf {
 		if parsed, err := parseUTCCalendarDate(query.AsOf); err == nil {
@@ -252,7 +258,6 @@ func presentFactCandidatesWithOrder(query Query, points []qdrant.Point, now time
 	}
 	parsed := make(map[string]parsedCandidate, len(points))
 	ordered := make([]lifecycle.Candidate, 0, len(points))
-	eligible := make([]lifecycle.Candidate, 0, len(points))
 	for index, point := range points {
 		view, _ := lifecycle.Parse(point.Payload, point.ID)
 		expired := factExpiredAt(point.Payload, reference)
@@ -262,8 +267,12 @@ func presentFactCandidatesWithOrder(query Query, points []qdrant.Point, now time
 			score = float64(len(points) - index)
 		}
 		ordered = append(ordered, lifecycle.Candidate{PointID: point.ID, Score: score, View: view})
-		// The margin compares similarity even when the hybrid order replaces scores.
-		if view.Valid && !expired {
+	}
+	// The margin compares similarity even when the hybrid order replaces scores.
+	eligible := make([]lifecycle.Candidate, 0, len(retrieved))
+	for _, point := range retrieved {
+		view, _ := lifecycle.Parse(point.Payload, point.ID)
+		if view.Valid && !factExpiredAt(point.Payload, reference) {
 			eligible = append(eligible, lifecycle.Candidate{PointID: point.ID, Score: point.Score, View: view})
 		}
 	}

@@ -309,30 +309,62 @@ func TestImportFactsUsesLifecycleAwareDuplicateSelection(t *testing.T) {
 	}
 }
 
-func TestImportFactsRefusesInconclusiveDedupWindow(t *testing.T) {
-	dedupLimit := lifecycleCandidateLimit(relatedFactResultLimit)
-	points := make([]string, dedupLimit)
-	for i := range points {
-		points[i] = fmt.Sprintf(
-			`{"id":"superseded-%d","score":0.99,"payload":{"text":"old version %d","namespace":"projects","lifecycle_state":"superseded","superseded_by":["replacement"]}}`,
-			i,
-			i,
-		)
+// dailyReadings returns a search response with count facts that differ only in
+// their number, followed by any extra points.
+func dailyReadings(count int, extra ...string) string {
+	points := make([]string, 0, count+len(extra))
+	for i := range count {
+		points = append(points, fmt.Sprintf(`{"id":"reading-%d","score":0.99,"payload":{"text":"Reading %d","namespace":"projects"}}`, i, i))
 	}
-	srv, searches, writes := relatedResponseServer(t, `{"result":{"points":[`+strings.Join(points, ",")+`]}}`)
+	return `{"result":{"points":[` + strings.Join(append(points, extra...), ",") + `]}}`
+}
 
-	result, err := srv.importFacts(context.Background(), toolRequest(map[string]interface{}{
-		"facts": `[{"text":"replacement","namespace":"projects"}]`,
-	}))
-	if err != nil || result.IsError {
-		t.Fatalf("import failed: result=%#v err=%v", result, err)
-	}
-	structured, ok := result.StructuredContent.(ImportFactsResult)
-	if !ok || structured.Imported != 0 || len(structured.Outcomes) != 1 || structured.Outcomes[0].Status != "inconclusive" {
-		t.Fatalf("import result = %#v", result)
-	}
-	if *searches != 1 || *writes != 0 {
-		t.Fatalf("searches=%d writes=%d, want searches=1 writes=0", *searches, *writes)
+func TestDuplicatePreflightLooksPastNumericSeries(t *testing.T) {
+	first := lifecycleCandidateLimit(relatedFactResultLimit)
+	const same = `{"id":"same","score":0.98,"payload":{"text":"The reading 5000","namespace":"projects"}}`
+	for _, tt := range []struct {
+		name, wider, status string
+		writes              int
+	}{
+		{"distinct fact is stored", dailyReadings(first + 5), "stored", 1},
+		{"duplicate behind the series blocks", dailyReadings(first, same), "duplicate", 0},
+		{"full wider window is inconclusive", dailyReadings(maxDuplicatePreflightCandidates), "inconclusive", 0},
+		{"failed wider search is inconclusive", `{}`, "inconclusive", 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			related := dailyReadings(first)
+			srv, searches, writes := relatedResponseServer(t, dailyReadings(first), tt.wider, related)
+			result, err := srv.storeFact(context.Background(), toolRequest(map[string]interface{}{"fact": "Reading 5000", "namespace": "projects"}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.status == "inconclusive" {
+				text := toolResultText(t, result)
+				if !result.IsError || !strings.Contains(text, "inconclusive") || strings.Contains(text, "reading-0") || *searches != 2 {
+					t.Fatalf("store = %q, searches %d", text, *searches)
+				}
+			} else if got := result.StructuredContent.(StoreFactResult); got.Status != tt.status || *searches != 3 {
+				t.Fatalf("store = %#v, searches %d", got, *searches)
+			}
+			if *writes != tt.writes {
+				t.Fatalf("store writes = %d, want %d", *writes, tt.writes)
+			}
+
+			srv, searches, writes = relatedResponseServer(t, dailyReadings(first), tt.wider)
+			result, err = srv.importFacts(context.Background(), toolRequest(map[string]interface{}{"facts": `[{"text":"Reading 5000","namespace":"projects"}]`}))
+			if err != nil || result.IsError {
+				t.Fatalf("import failed: %#v %v", result, err)
+			}
+			outcome := result.StructuredContent.(ImportFactsResult).Outcomes[0]
+			if outcome.Status != tt.status || *searches != 2 || *writes != tt.writes {
+				t.Fatalf("import = %#v, searches %d, writes %d", outcome, *searches, *writes)
+			}
+			// A stored item must name the facts kept beside it.
+			if tt.status == "stored" && (len(outcome.RelatedFacts) != relatedFactResultLimit ||
+				!strings.Contains(toolResultText(t, result), `related: `)) {
+				t.Fatalf("import related facts = %#v", outcome.RelatedFacts)
+			}
+		})
 	}
 }
 
@@ -374,22 +406,6 @@ func TestStoreFactValidSupersededHighScoreAllowsWrite(t *testing.T) {
 	structured := result.StructuredContent.(StoreFactResult)
 	if !structured.Stored || structured.Duplicate != nil || len(structured.RelatedFacts) != 1 || structured.RelatedFacts[0].PointID != "old" || *writes != 1 {
 		t.Fatalf("result=%#v writes=%d", structured, *writes)
-	}
-}
-
-func TestStoreFactDedupCandidateSaturationIsInconclusive(t *testing.T) {
-	points := make([]string, 0, lifecycleCandidateLimit(3))
-	for i := 0; i < lifecycleCandidateLimit(3); i++ {
-		points = append(points, fmt.Sprintf(`{"id":"old-%d","score":0.99,"payload":{"text":"old","lifecycle_state":"superseded","superseded_by":["new"]}}`, i))
-	}
-	srv, searches, writes := relatedResponseServer(t, `{"result":{"points":[`+strings.Join(points, ",")+`]}}`)
-	result, err := srv.storeFact(context.Background(), toolRequest(map[string]interface{}{"fact": "candidate"}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := toolResultText(t, result)
-	if !result.IsError || !strings.Contains(strings.ToLower(text), "inconclusive") || strings.Contains(text, "old-0") || *writes != 0 || *searches != 1 {
-		t.Fatalf("result=%#v text=%q searches=%d writes=%d", result, text, *searches, *writes)
 	}
 }
 

@@ -54,6 +54,19 @@ func TestPresentFactCandidatesKeepsCloserFactAheadOfDistantCanonical(t *testing.
 	}
 }
 
+func TestUnscoredEvidenceDoesNotChangeCanonicalPreference(t *testing.T) {
+	retrieved := []qdrant.Point{
+		lifecyclePoint("canonical", -.10, map[string]any{"lifecycle_state": "current", "canonical": true}),
+	}
+	// Exact-ID evidence has no similarity score.
+	evidence := append(retrieved, lifecyclePoint("ordinary", 0, map[string]any{"lifecycle_state": "current"}))
+	got := presentFactEvidence(Query{ID: "q", Intent: QueryIntentCurrent}, evidence, retrieved, time.Now(), false)
+	assertCandidate(t, got.report, "ordinary", lifecycle.Current, PresentationDemote, ReasonCanonicalPreference)
+	if got.canonical.CanonicalPreferenceChecks != 1 {
+		t.Fatalf("canonical metrics = %#v", got.canonical)
+	}
+}
+
 func TestRequiresBroadLifecycleSearch(t *testing.T) {
 	tests := []struct {
 		name  string
