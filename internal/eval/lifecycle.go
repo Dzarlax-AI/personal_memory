@@ -49,12 +49,15 @@ type LifecycleCandidateReport struct {
 // QueryLifecycleReport scores declared lifecycle expectations independently
 // from semantic relevance metrics. Reason-code expectations use exact matching.
 type QueryLifecycleReport struct {
-	Intent     QueryIntent                `json:"intent"`
-	AsOf       string                     `json:"as_of,omitempty"`
-	Candidates []LifecycleCandidateReport `json:"candidates"`
-	Checks     int                        `json:"checks"`
-	Violations []LifecycleViolation       `json:"violations"`
-	present    map[string]bool
+	Intent QueryIntent `json:"intent"`
+	AsOf   string      `json:"as_of,omitempty"`
+	// CanonicalPreferred records that scoring preferred a canonical fact for a
+	// current query. It lets validation check decisions without inferring it.
+	CanonicalPreferred bool                       `json:"canonical_preferred,omitempty"`
+	Candidates         []LifecycleCandidateReport `json:"candidates"`
+	Checks             int                        `json:"checks"`
+	Violations         []LifecycleViolation       `json:"violations"`
+	present            map[string]bool
 }
 
 // LifecycleViolationScope identifies the lifecycle contract being checked.
@@ -281,8 +284,9 @@ func presentFactEvidence(query Query, points, retrieved []qdrant.Point, now time
 	lifecycle.SortRecallCandidates(ordered, preferred)
 
 	output := presentedFacts{report: QueryLifecycleReport{
-		Intent: query.EffectiveIntent(),
-		AsOf:   query.AsOf,
+		Intent:             query.EffectiveIntent(),
+		AsOf:               query.AsOf,
+		CanonicalPreferred: hasPreferredCanonical && query.EffectiveIntent() == QueryIntentCurrent,
 	}}
 	for _, candidate := range ordered {
 		value := parsed[candidate.PointID]

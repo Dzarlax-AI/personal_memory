@@ -799,10 +799,11 @@ func validateLifecycleReport(report Report) error {
 			}
 		}
 		// Results are truncated and rounded, so the margin cannot be recomputed.
-		// A demotion is the evidence that a canonical fact was preferred, and it
-		// must then apply to every ordinary current candidate.
-		hasPreferredCanonical := hasCanonicalCurrent && slices.ContainsFunc(lifecycleReport.Candidates,
-			func(candidate LifecycleCandidateReport) bool { return candidate.Decision == PresentationDemote })
+		// Scoring records the preference, and the decisions must agree with it.
+		hasPreferredCanonical := lifecycleReport.CanonicalPreferred
+		if hasPreferredCanonical && (!hasCanonicalCurrent || lifecycleReport.Intent != QueryIntentCurrent) {
+			return fmt.Errorf("query %q has unexpected canonical preference", query.ID)
+		}
 		// In similarity order a canonical fact ranks first only when it is
 		// preferred. Hybrid order may put it first on lexical evidence alone.
 		if !hasPreferredCanonical && len(query.Results) > 0 &&

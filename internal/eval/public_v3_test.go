@@ -17,8 +17,8 @@ import (
 
 const (
 	publicV3DatasetSHA256           = "717f3d5893c4fe400161d6e152acb1aa921fab279080e185008451ab28931b96"
-	publicV3BaselineSHA256          = "865bc59a7d5003004520c4ac8859283298bb4a2831c05c17cb8b3e71dc9ddee2"
-	publicV3HybridCandidateSHA256   = "9cf99cd13515ca19bed76559ba8b405968424c62118ba01b5507a684aabfafcb"
+	publicV3BaselineSHA256          = "17ce8ab045b3fbecac6018cd916f0cb34ea35811f040547f7ce70eb5f61e9dde"
+	publicV3HybridCandidateSHA256   = "3226fb9526a15205d43551c7faa00a35e2173a4f5a703fee2f7c85b46ed1c24f"
 	publicV3FailingComparisonSHA256 = "29388804f28138c30883d7481efdcfa2ee2dfbe5102b6f55fa738f4e3cc5a2fa"
 	publicV3DatasetVersion          = "3.1.0"
 	publicV3ModelRevision           = "614241f622f53c4eeff9890bdc4f31cfecc418b3"

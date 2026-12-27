@@ -394,7 +394,13 @@ func transitionScenario(
 }
 
 func TestDecodeReportRejectsMissingCanonicalPreference(t *testing.T) {
-	data, err := os.ReadFile("../../evaldata/public/v2/baseline.json")
+	for _, path := range []string{"v2/baseline.json", "v3/baseline.json", "v3/hybrid-rrf60-candidate.json"} {
+		t.Run(path, func(t *testing.T) { rejectsMissingCanonicalPreference(t, path) })
+	}
+}
+
+func rejectsMissingCanonicalPreference(t *testing.T, path string) {
+	data, err := os.ReadFile("../../evaldata/public/" + path)
 	if err != nil {
 		t.Fatal(err)
 	}
