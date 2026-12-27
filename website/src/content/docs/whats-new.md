@@ -17,6 +17,14 @@ description: Unreleased context-correctness improvements and upgrade notes.
 
 Links broken by earlier updates are not repaired automatically.
 
+## Unreleased: MCP and Qdrant versions
+
+- The server supports the stateless MCP `2026-07-28` protocol. Clients that
+  start with `server/discover` connect without a failed first request.
+  Session-based clients keep working, and tool definitions are unchanged.
+- Local release assets pin Qdrant 1.20.0 instead of 1.17.0. Take snapshots and
+  read [Upgrade and rollback](../operations/upgrade-rollback/) before upgrading.
+
 ## Unreleased: context correctness
 
 This release hardens the boundary between stored context and what a client is

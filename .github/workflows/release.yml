@@ -232,8 +232,8 @@ jobs:
           docker buildx imagetools inspect "$APP_IMAGE" | grep -q 'Platform:.*linux/arm64'
           docker buildx imagetools inspect "$TEI_AMD64_IMAGE" | grep -q 'Platform:.*linux/amd64'
           docker buildx imagetools inspect "$TEI_ARM64_IMAGE" | grep -q 'Platform:.*linux/arm64'
-          docker buildx imagetools inspect qdrant/qdrant@sha256:f1c7272cdac52b38c1a0e89313922d940ba50afd90d593a1605dbbc214e66ffb | grep -q 'Platform:.*linux/amd64'
-          docker buildx imagetools inspect qdrant/qdrant@sha256:f1c7272cdac52b38c1a0e89313922d940ba50afd90d593a1605dbbc214e66ffb | grep -q 'Platform:.*linux/arm64'
+          docker buildx imagetools inspect qdrant/qdrant@sha256:9bfc89f9914fc14876a88c05270685921a55b8877b254a98bcc1cc2f0a424cd2 | grep -q 'Platform:.*linux/amd64'
+          docker buildx imagetools inspect qdrant/qdrant@sha256:9bfc89f9914fc14876a88c05270685921a55b8877b254a98bcc1cc2f0a424cd2 | grep -q 'Platform:.*linux/arm64'
       - name: Render local Compose assets
         run: |
           ./scripts/render-local-release.sh \

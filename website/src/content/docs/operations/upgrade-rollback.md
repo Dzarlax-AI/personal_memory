@@ -32,6 +32,12 @@ docker compose up -d memory-qdrant memory-embeddings
 docker compose up -d --wait --wait-timeout 120 memory-mcp
 ```
 
+### Upgrading Qdrant
+
+The Compose assets now pin Qdrant 1.20.0 instead of 1.17.0. Qdrant recommends upgrading one minor version at a time. Before the first start on the new image, create a snapshot of every collection and copy the snapshots out of the container. For the recommended path, start `memory-qdrant` on `v1.18.3`, then `v1.19.2`, then the pinned image, and wait until every collection is `green` before each next step.
+
+To return to an older Qdrant, restore the snapshots into an empty volume running the old version. Do not start the old image on a volume that a newer version has already opened.
+
 Stop if a release declares a data migration or embedding identity changes. Such a release needs a separate migration and rollback contract; deleting volumes is not rollback.
 
 ## Production deployment
