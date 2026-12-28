@@ -170,6 +170,26 @@ func TestReviewMemoryPages(t *testing.T) {
 	}
 }
 
+func TestReviewMemoryPagesManySimilarPairs(t *testing.T) {
+	var points []reviewPoint
+	for i := range 1000 {
+		points = append(points, reviewPoint{id: fmt.Sprintf("p%05d", i), vector: []float32{1, 0}, payload: map[string]any{"text": "x", "namespace": "n"}})
+	}
+	s, _ := reviewServer(t, points)
+	const total = 1000 * 999 / 2
+	got, _ := review(t, s, map[string]any{"kind": "similar", "limit": float64(2), "offset": float64(total - 1)})
+	if got.Total != total || reviewIDs(got.Items) != "p00998+p00999" || got.NextOffset != nil {
+		t.Fatalf("total %d, items %s", got.Total, reviewIDs(got.Items))
+	}
+	vectors := make([]qdrant.ScrollPoint, len(points))
+	for i, p := range points {
+		vectors[i] = qdrant.ScrollPoint{ID: p.id, Vector: p.vector}
+	}
+	if pairs, count, err := similarPairs(context.Background(), vectors, .5, false); err != nil || count != total || pairs != nil {
+		t.Fatalf("counting must not retain pairs: %d retained, count %d, err %v", len(pairs), count, err)
+	}
+}
+
 func TestReviewMemoryRejectsInvalidArguments(t *testing.T) {
 	s, _ := reviewServer(t, nil)
 	for _, args := range []map[string]any{

@@ -154,8 +154,9 @@ func (s *Server) reviewMemory(ctx context.Context, req mcp.CallToolRequest) (*mc
 	now := time.Now().UTC()
 	result := ReviewMemoryResult{Kind: options.kind, Reviewed: len(points), Items: []ReviewItem{}}
 
-	var similar []ReviewItem
-	compared := false
+	var candidates []qdrant.ScrollPoint
+	var pairs []similarPair
+	similar, compared := 0, false
 	if options.kind == "" || options.kind == reviewSimilar {
 		unexpired := 0
 		for _, point := range points {
@@ -174,7 +175,8 @@ func (s *Server) reviewMemory(ctx context.Context, req mcp.CallToolRequest) (*mc
 			if err != nil {
 				return mcp.NewToolResultError(fmt.Sprintf("scroll failed: %v", err)), nil
 			}
-			similar, err = similarFacts(ctx, reviewablePoints(withVectors), options.minSimilarity, now)
+			candidates = slices.DeleteFunc(reviewablePoints(withVectors), func(point qdrant.ScrollPoint) bool { return factExpiredAt(point.Payload, now) })
+			pairs, similar, err = similarPairs(ctx, candidates, options.minSimilarity, options.kind == reviewSimilar)
 			if err != nil {
 				return mcp.NewToolResultError(fmt.Sprintf("comparison failed: %v", err)), nil
 			}
@@ -185,7 +187,6 @@ func (s *Server) reviewMemory(ctx context.Context, req mcp.CallToolRequest) (*mc
 	var items []ReviewItem
 	switch options.kind {
 	case reviewSimilar:
-		items = similar
 	case reviewExpired:
 		items = expiredFacts(points, now)
 	case reviewUnused:
@@ -199,16 +200,24 @@ func (s *Server) reviewMemory(ctx context.Context, req mcp.CallToolRequest) (*mc
 			Ungrouped: len(ungroupedFacts(points, now)),
 		}
 		if compared {
-			count := len(similar)
-			counts.Similar = &count
+			counts.Similar = &similar
 		}
 		result.Counts = counts
 	}
 	result.Total = len(items)
-	if options.offset < len(items) {
-		end := min(options.offset+options.limit, len(items))
-		result.Items = items[options.offset:end]
-		if end < len(items) {
+	if options.kind == reviewSimilar {
+		result.Total = similar
+	}
+	if options.offset < result.Total {
+		end := min(options.offset+options.limit, result.Total)
+		if options.kind == reviewSimilar {
+			for _, pair := range pairs[options.offset:end] {
+				result.Items = append(result.Items, similarItem(candidates, pair))
+			}
+		} else {
+			result.Items = items[options.offset:end]
+		}
+		if end < result.Total {
 			result.NextOffset = &end
 		}
 	}
@@ -228,20 +237,29 @@ func reviewablePoints(points []qdrant.ScrollPoint) []qdrant.ScrollPoint {
 	return result
 }
 
-func similarFacts(ctx context.Context, points []qdrant.ScrollPoint, threshold float64, now time.Time) ([]ReviewItem, error) {
-	points = slices.DeleteFunc(points, func(point qdrant.ScrollPoint) bool { return factExpiredAt(point.Payload, now) })
+// similarPair stays compact because a low threshold can match millions of pairs.
+// Full facts are built only for the requested page.
+type similarPair struct {
+	left, right int32
+	score       float32
+}
+
+// similarPairs returns the number of pairs at or above threshold and, when keep
+// is set, the pairs themselves, most similar first.
+func similarPairs(ctx context.Context, points []qdrant.ScrollPoint, threshold float64, keep bool) ([]similarPair, int, error) {
 	// The collection can grow between the size check and this read.
 	if len(points) > maxReviewCompared {
-		return nil, fmt.Errorf("more than %d facts", maxReviewCompared)
+		return nil, 0, fmt.Errorf("more than %d facts", maxReviewCompared)
 	}
 	vectors := make([][]float32, len(points))
 	for i, point := range points {
 		vectors[i] = unitVector(point.Vector)
 	}
-	items := []ReviewItem{}
+	var pairs []similarPair
+	count := 0
 	for i := range points {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		for j := i + 1; j < len(points); j++ {
 			if len(vectors[i]) == 0 || len(vectors[i]) != len(vectors[j]) {
@@ -251,14 +269,24 @@ func similarFacts(ctx context.Context, points []qdrant.ScrollPoint, threshold fl
 			for k, value := range vectors[i] {
 				dot += value * vectors[j][k]
 			}
-			if score := min(float64(dot), 1); score >= threshold {
-				left, right := reviewFact(points[i]), reviewFact(points[j])
-				items = append(items, ReviewItem{Facts: []ReviewFact{left, right}, Score: &score, DifferentNumbers: !sameNumbers(left.Text, right.Text)})
+			if float64(dot) < threshold {
+				continue
+			}
+			count++
+			if keep {
+				pairs = append(pairs, similarPair{int32(i), int32(j), min(dot, 1)})
 			}
 		}
 	}
-	slices.SortStableFunc(items, func(a, b ReviewItem) int { return cmp.Compare(*b.Score, *a.Score) })
-	return items, nil
+	slices.SortFunc(pairs, func(a, b similarPair) int {
+		return cmp.Or(cmp.Compare(b.score, a.score), cmp.Compare(a.left, b.left), cmp.Compare(a.right, b.right))
+	})
+	return pairs, count, nil
+}
+
+func similarItem(points []qdrant.ScrollPoint, pair similarPair) ReviewItem {
+	left, right, score := reviewFact(points[pair.left]), reviewFact(points[pair.right]), float64(pair.score)
+	return ReviewItem{Facts: []ReviewFact{left, right}, Score: &score, DifferentNumbers: !sameNumbers(left.Text, right.Text)}
 }
 
 func unitVector(vector []float32) []float32 {
