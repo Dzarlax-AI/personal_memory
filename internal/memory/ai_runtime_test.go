@@ -388,7 +388,9 @@ func TestAIWriteFallbacksAndEgressRefusal(t *testing.T) {
 }
 func TestAIWriteDuplicateRemainsDuplicate(t *testing.T) {
 	cfg := aiTestConfig(t, "on", "off")
-	b := &aiTestBackend{points: []qdrant.Point{aiPoint("1", .99, "", false)}}
+	point := aiPoint("1", .99, "", false)
+	point.Payload["text"] = "synthetic duplicate."
+	b := &aiTestBackend{points: []qdrant.Point{point}}
 	s := newAIServer(t, b)
 	p := &fakeAIProvider{}
 	if err := configureAIForTest(t, s, context.Background(), cfg, p, nil); err != nil {
@@ -430,6 +432,25 @@ func TestAIReadUsesWholePoolAndPreservesLifecycleAuthority(t *testing.T) {
 		t.Fatal("rerank narrowed candidates or cached derived response")
 	}
 }
+func TestAIReadDoesNotLiftDistantCanonical(t *testing.T) {
+	cfg := aiTestConfig(t, "off", "on")
+	b := &aiTestBackend{points: []qdrant.Point{aiPoint("1", .90, lifecycle.Current, false), aiPoint("2", .80, lifecycle.Current, true), aiPoint("3", .70, lifecycle.Current, false)}}
+	s := newAIServer(t, b)
+	if err := configureAIForTest(t, s, context.Background(), cfg, nil, &fakeAIProvider{}); err != nil {
+		t.Fatal(err)
+	}
+	result := aiRecallResult(t, s, map[string]interface{}{"query": "synthetic query", "namespace": "projects", "limit": 3})
+	got := make([]string, len(result.Facts))
+	for i, fact := range result.Facts {
+		got[i] = fact.PointID
+	}
+	// The fake provider scores later candidates higher. A canonical fact outside
+	// the margin competes on relevance instead of ranking first.
+	if !result.AI.Applied || strings.Join(got, ",") != "3,2,1" {
+		t.Fatalf("applied=%v order=%v", result.AI.Applied, got)
+	}
+}
+
 func TestAIReadFallbackWholeBaseline(t *testing.T) {
 	cases := []struct {
 		name    string

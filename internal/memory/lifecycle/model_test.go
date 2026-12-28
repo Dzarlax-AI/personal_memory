@@ -307,3 +307,32 @@ func TestSortCandidatesUsesLifecycleThenScoreThenPointID(t *testing.T) {
 		t.Fatal("sorting rewrote raw scores")
 	}
 }
+
+func TestPreferredCanonicalUsesMarginBelowBestCurrentScore(t *testing.T) {
+	current := func(id string, score float64, canonical bool) Candidate {
+		return Candidate{PointID: id, Score: score, View: View{State: Current, Canonical: canonical, Valid: true}}
+	}
+	candidates := []Candidate{
+		{PointID: "historical", Score: .99, View: View{State: Historical, Valid: true}},
+		{PointID: "invalid", Score: .98, View: View{State: Current, Canonical: true}},
+		current("nan", math.NaN(), true),
+		current("best", .80, false),
+		current("inside", .785, true),
+		current("outside", .775, true),
+	}
+	preferred := PreferredCanonical(candidates)
+	if want := map[string]bool{"inside": true}; !reflect.DeepEqual(preferred, want) {
+		t.Fatalf("preferred = %v, want %v", preferred, want)
+	}
+	SortRecallCandidates(candidates, preferred)
+	got := make([]string, len(candidates))
+	for i := range candidates {
+		got[i] = candidates[i].PointID
+	}
+	if want := []string{"inside", "best", "outside", "historical", "invalid", "nan"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("order = %v, want %v", got, want)
+	}
+	if got := PreferredCanonical(nil); len(got) != 0 {
+		t.Fatalf("empty input preferred %v", got)
+	}
+}

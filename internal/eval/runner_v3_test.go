@@ -424,7 +424,7 @@ func TestHybridLifecycleAuthorityStillDemotesNoncanonicalCurrent(t *testing.T) {
 	}
 	points := []qdrant.Point{
 		{ID: "exact-noncanonical", Score: .4, Payload: payload(false)},
-		{ID: "canonical", Score: .3, Payload: payload(true)},
+		{ID: "canonical", Score: .39, Payload: payload(true)},
 	}
 	got := presentFactCandidatesWithOrder(Query{ID: "q"}, points, time.Now(), true).results
 	if len(got) != 2 || got[0].ID != "canonical" || got[1].ID != "exact-noncanonical" {

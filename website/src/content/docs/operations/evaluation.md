@@ -62,7 +62,7 @@ Fact queries declare one of four intents:
 
 | Intent | Use it when | Lifecycle presentation |
 | --- | --- | --- |
-| `current` | Building current model context | Include valid, unexpired current facts; suppress historical, superseded, disputed, invalid, and expired facts. Demote an ordinary current fact when a valid canonical current candidate is present. |
+| `current` | Building current model context | Include valid, unexpired current facts; suppress historical, superseded, disputed, invalid, and expired facts. Demote ordinary current facts when a valid canonical current candidate scores within 0.02 of the best current match. |
 | `history` | Inspecting how facts changed | Include valid, unexpired current, historical, and superseded facts with their state visible. Keep disputed candidates uncertain. |
 | `as_of` | Inspecting state at a fixed date | Apply history-style presentation and evaluate `valid_until` at the required `as_of` date. |
 | `uncertainty` | Reviewing unresolved alternatives | Keep each valid, unexpired disputed candidate visible without choosing a winner. |
@@ -340,5 +340,6 @@ Treat the dataset and all pinned evidence as one reviewed unit:
    tests, then run `make eval-public`, `make eval-public-v4`, `go test ./...`,
    and `go vet ./...`.
 
-Schema v1 and v2 remain accepted, and schema v3 remains immutable historical
-retrieval evidence. Schema v4 is the current document-routing evidence.
+Schema v1 and v2 remain accepted. Schema v3 is historical retrieval evidence:
+its dataset stays fixed, and its reports change only when a reviewed ranking rule
+changes, as with the 0.02 canonical margin. Schema v4 is the current document-routing evidence.

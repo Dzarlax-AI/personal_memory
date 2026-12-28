@@ -130,8 +130,8 @@ func (a *aiRuntime) rank(ctx context.Context, query string, options LifecycleRec
 	}
 	reordered := append([]lifecycleRecallCandidate{}, candidates...)
 	sort.SliceStable(reordered, func(i, j int) bool {
-		_, left := aiAuthority(reordered[i].view)
-		_, right := aiAuthority(reordered[j].view)
+		left := lifecycle.RecallTier(reordered[i].view, reordered[i].canonicalPreferred)
+		right := lifecycle.RecallTier(reordered[j].view, reordered[j].canonicalPreferred)
 		if left != right {
 			return left < right
 		}

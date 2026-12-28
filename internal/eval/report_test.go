@@ -345,8 +345,17 @@ func TestDecodeReportRejectsMalformedV2LifecycleContracts(t *testing.T) {
 			want: "aggregate check or violation",
 		},
 		{
+			name: "canonical preference outside a current query",
+			mutate: func(report *Report) {
+				report.Queries[0].Lifecycle.Intent = QueryIntentHistory
+				report.Queries[0].Lifecycle.CanonicalPreferred = true
+			},
+			want: "unexpected canonical preference",
+		},
+		{
 			name: "canonical aggregate mismatch",
 			mutate: func(report *Report) {
+				report.Queries[0].Lifecycle.CanonicalPreferred = true
 				report.Queries[0].Lifecycle.Candidates =
 					append(report.Queries[0].Lifecycle.Candidates, LifecycleCandidateReport{
 						ID: "2", State: "current", Valid: true,

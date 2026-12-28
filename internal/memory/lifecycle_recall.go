@@ -60,6 +60,9 @@ type lifecycleRecallCandidate struct {
 	ReasonCodes  []LifecycleReasonCode
 	SemanticRank int
 	FinalRank    int
+	// canonicalPreferred marks a canonical fact close enough to the best match
+	// to outrank ordinary current facts.
+	canonicalPreferred bool
 }
 
 func parseLifecycleRecallOptions(args map[string]interface{}) (LifecycleRecallOptions, error) {
@@ -171,7 +174,6 @@ func presentLifecycleRecallCandidates(points []qdrant.Point, options LifecycleRe
 	byID := make(map[string]lifecycleRecallCandidate, len(points))
 	ordered := make([]lifecycle.Candidate, 0, len(points))
 	seenIDs := make(map[string]struct{}, len(points))
-	hasCanonicalCurrent := false
 	for index, point := range points {
 		// Qdrant IDs are unique by contract. If a malformed response repeats one,
 		// retain only its first (highest semantic rank) occurrence.
@@ -190,16 +192,15 @@ func presentLifecycleRecallCandidates(points []qdrant.Point, options LifecycleRe
 		}
 		byID[point.ID] = candidate
 		ordered = append(ordered, lifecycle.Candidate{PointID: point.ID, Score: point.Score, View: view})
-		if view.State == lifecycle.Current && view.Canonical {
-			hasCanonicalCurrent = true
-		}
 	}
 
-	lifecycle.SortCandidates(ordered)
+	preferred := lifecycle.PreferredCanonical(ordered)
+	lifecycle.SortRecallCandidates(ordered, preferred)
 	result := make([]lifecycleRecallCandidate, 0, len(ordered))
 	for _, orderedCandidate := range ordered {
 		candidate := byID[orderedCandidate.PointID]
-		candidate.Decision, candidate.ReasonCodes = lifecycleRecallDecision(mode, candidate.view, hasCanonicalCurrent)
+		candidate.Decision, candidate.ReasonCodes = lifecycleRecallDecision(mode, candidate.view, len(preferred) > 0)
+		candidate.canonicalPreferred = preferred[orderedCandidate.PointID]
 		candidate.FinalRank = len(result) + 1
 		result = append(result, candidate)
 	}
@@ -218,12 +219,12 @@ func lifecycleVisibleInRecallMode(state lifecycle.State, mode RecallLifecycleMod
 	}
 }
 
-func lifecycleRecallDecision(mode RecallLifecycleMode, view lifecycle.View, hasCanonicalCurrent bool) (LifecyclePresentationDecision, []LifecycleReasonCode) {
+func lifecycleRecallDecision(mode RecallLifecycleMode, view lifecycle.View, hasPreferredCanonical bool) (LifecyclePresentationDecision, []LifecycleReasonCode) {
 	intent := lifecycle.PresentationIntentBroad
 	if mode == RecallLifecycleCurrent {
 		intent = lifecycle.PresentationIntentCurrent
 	}
-	result := lifecycle.DecidePresentation(intent, view, false, hasCanonicalCurrent)
+	result := lifecycle.DecidePresentation(intent, view, false, hasPreferredCanonical)
 	return result.Decision, result.ReasonCodes
 }
 

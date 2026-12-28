@@ -31,7 +31,7 @@ Proposed executor allocation: Luna/high for registry and bundle, Sol/high for se
 1. All three features off by default; none of the inactive profile keys are read. Manual catalog works without AI.
 2. Explicit caller primary and legacy one-tag primary promotion win. Only project grouping of a new projects fact with absent primary may be inferred. Existing update/import does not infer.
 3. Origin declaration is separate from subject; source_kind user_declared/client_declared. No reconstruction on old facts. Creation timestamp server-generated. Preserve on update; additive import/export.
-4. Read candidates are existing eligible semantic pool, AI cap20; no widening. Sort only within equal existing lifecycle authority bucket: canonical current, other current, disputed, historical, superseded (verified existing lifecycle.rankTier). Preserve semantic scores and stable tie order. Invalid/missing/partial score, none-relevant or changed metadata falls back to saved baseline B as a whole.
+4. Read candidates are existing eligible semantic pool, AI cap20; no widening. Sort only within equal existing lifecycle authority bucket: preferred canonical current (within 0.02 of the best current match), other current, disputed, historical, superseded (`lifecycle.RecallTier`). Preserve semantic scores and stable tie order. Invalid/missing/partial score, none-relevant or changed metadata falls back to saved baseline B as a whole.
 5. No metadata authority from model confidence. Classify abstention persists no fabricated project tag. Return outcomes separate from stored/duplicate.
 6. Egress allowed only for configured namespace+existing project tags, or explicitly permitted unassigned in that namespace. Query/catalog also private. One disallowed candidate rejects whole rank request. No provider failover.
 7. Budget spans queue+serialize+HTTP; read/write1s, no retry. Request≤64KiB, response≤64KiB. Semaphore bounded. Offline tests use synthetic input and fake transports only.
@@ -41,7 +41,7 @@ Proposed executor allocation: Luna/high for registry and bundle, Sol/high for se
 
 ## Integration source evidence
 
-Existing `internal/memory/server.go` storeFact normalizes metadata, embeds before mutation lock and handles duplicate/upsert. recallFacts acquires cache leader, produces lifecycle candidates before limit, counts actual returned records once. `internal/memory/lifecycle.SortCandidates` defines authority comparator; runtime preserves it. Existing maintenance service has quarantine/restore/purge only. `qdrant.Client.SetPayload` exists; a narrow grouping wrapper will validate keys and use strong wait acknowledgement. No payload CAS is available: stopped-writer apply is required. Existing evaluator transports are research-only and must remain unchanged.
+Existing `internal/memory/server.go` storeFact normalizes metadata, embeds before mutation lock and handles duplicate/upsert. recallFacts acquires cache leader, produces lifecycle candidates before limit, counts actual returned records once. `internal/memory/lifecycle.SortRecallCandidates` defines authority comparator; runtime preserves it. Existing maintenance service has quarantine/restore/purge only. `qdrant.Client.SetPayload` exists; a narrow grouping wrapper will validate keys and use strong wait acknowledgement. No payload CAS is available: stopped-writer apply is required. Existing evaluator transports are research-only and must remain unchanged.
 
 ## Implementation decisions recorded during acceptance
 

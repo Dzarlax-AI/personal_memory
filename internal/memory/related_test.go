@@ -53,7 +53,7 @@ func TestDuplicateCandidate(t *testing.T) {
 			payload["text"] = tt.name
 			point := qdrant.Point{ID: "candidate", Score: tt.score, Payload: payload}
 
-			duplicate, related := selectRelatedCandidates([]qdrant.Point{point}, low, dedup, 5)
+			duplicate, related := selectRelatedCandidates("", []qdrant.Point{point}, low, dedup, 5)
 			if got := duplicate != nil; got != tt.wantBlocker {
 				t.Fatalf("duplicate present = %v, want %v; duplicate=%#v", got, tt.wantBlocker, duplicate)
 			}
@@ -80,7 +80,7 @@ func TestDuplicateCandidateSelectsHighestScoreAndPreservesInputOrderForTies(t *t
 		{ID: "third", Score: 0.99, Payload: map[string]interface{}{"text": "third"}},
 	}
 
-	duplicate, related := selectRelatedCandidates(points, 0.60, 0.97, 5)
+	duplicate, related := selectRelatedCandidates("", points, 0.60, 0.97, 5)
 	if duplicate == nil || duplicate.PointID != "second" {
 		t.Fatalf("duplicate = %#v, want highest score and first input tie candidate second", duplicate)
 	}
@@ -97,7 +97,7 @@ func TestRelatedCandidatesLifecycleRankingFilteringAndLimit(t *testing.T) {
 		{ID: "below-low", Score: 0.59, Payload: map[string]interface{}{"text": "below"}},
 	}
 
-	duplicate, related := selectRelatedCandidates(points, 0.60, 0.97, 2)
+	duplicate, related := selectRelatedCandidates("", points, 0.60, 0.97, 2)
 	if duplicate != nil {
 		t.Fatalf("unexpected duplicate: %#v", duplicate)
 	}
@@ -133,7 +133,7 @@ func TestRelatedCandidatesProjectionAndJSON(t *testing.T) {
 		{ID: "malformed", Score: 0.78, Payload: map[string]interface{}{"text": 17, "namespace": []string{"bad"}, "tags": "bad"}},
 	}
 
-	_, related := selectRelatedCandidates(points, 0.60, 0.97, 10)
+	_, related := selectRelatedCandidates("", points, 0.60, 0.97, 10)
 	if len(related) != 3 {
 		t.Fatalf("related length = %d, want 3", len(related))
 	}
@@ -187,4 +187,40 @@ func mergePayload(left, right map[string]interface{}) map[string]interface{} {
 		left[key] = value
 	}
 	return left
+}
+
+func TestSelectRelatedCandidatesKeepsChangedNumbers(t *testing.T) {
+	const stored = "Pump firmware is 4.17 since 2026-12-01."
+	for _, tt := range []struct {
+		name, newFact string
+		duplicate     bool
+	}{
+		{"same numbers", "pump firmware is 4.17, since 2026-12-01", true},
+		{"changed version", "Pump firmware is 4.18 since 2026-12-01.", false},
+		{"changed date", "Pump firmware is 4.17 since 2026-12-02.", false},
+		{"swapped values", "Pump firmware is 17.4 since 2026-12-01.", false},
+		{"number removed", "Pump firmware is 4.17.", false},
+		{"number added", "Pump firmware is 4.17 since 2026-12-01, build 9.", false},
+		{"non-ASCII digits", "Pump firmware is ٤.17 since 2026-12-01.", false},
+		{"no fact being written", "", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			point := qdrant.Point{ID: "1", Score: 0.999, Payload: map[string]interface{}{"text": stored}}
+			duplicate, related := selectRelatedCandidates(tt.newFact, []qdrant.Point{point}, 0.60, 0.97, 5)
+			if (duplicate != nil) != tt.duplicate || len(related) != map[bool]int{true: 0, false: 1}[tt.duplicate] {
+				t.Fatalf("duplicate=%v related=%v", duplicate, related)
+			}
+		})
+	}
+}
+
+func TestSelectRelatedCandidatesFindsDuplicateBehindChangedNumber(t *testing.T) {
+	points := []qdrant.Point{
+		{ID: "1", Score: 0.999, Payload: map[string]interface{}{"text": "Limit is 10"}},
+		{ID: "2", Score: 0.98, Payload: map[string]interface{}{"text": "The limit is 20"}},
+	}
+	duplicate, related := selectRelatedCandidates("Limit is 20", points, 0.60, 0.97, 5)
+	if duplicate == nil || duplicate.PointID != "2" || len(related) != 1 || related[0].PointID != "1" {
+		t.Fatalf("duplicate=%v related=%v", duplicate, related)
+	}
 }

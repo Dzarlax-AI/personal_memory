@@ -311,6 +311,8 @@ func scoreReadRow(row ResultRow, c ReadCase, aliases map[string]bool) (mrr float
 
 // rankWithinAuthority applies the runtime authority order globally, then sorts
 // by score only inside the same bucket. Stable ties retain the baseline order.
+// Corpus candidates carry no similarity, so every canonical candidate counts as
+// preferred here; runtime prefers only those within CanonicalPreferenceMargin.
 func rankWithinAuthority(candidates []aijudgment.Candidate, scores map[string]float64) []string {
 	indices := make([]int, len(candidates))
 	for i := range candidates {

@@ -17,9 +17,9 @@ import (
 
 const (
 	publicV3DatasetSHA256           = "717f3d5893c4fe400161d6e152acb1aa921fab279080e185008451ab28931b96"
-	publicV3BaselineSHA256          = "7a461d7273fa4bb074b049b427607a7f65ec8f02b43859f66f356d1902d6c2f4"
-	publicV3HybridCandidateSHA256   = "58819e8dbf0df0daa0b380ece30df7de8b00e8e60f0fa881337cf7e35493c2e9"
-	publicV3FailingComparisonSHA256 = "4449eb08f6676fb47ddef7111ae19166b7f1e0fa8311d65d4203a3f4604ceadd"
+	publicV3BaselineSHA256          = "17ce8ab045b3fbecac6018cd916f0cb34ea35811f040547f7ce70eb5f61e9dde"
+	publicV3HybridCandidateSHA256   = "3226fb9526a15205d43551c7faa00a35e2173a4f5a703fee2f7c85b46ed1c24f"
+	publicV3FailingComparisonSHA256 = "29388804f28138c30883d7481efdcfa2ee2dfbe5102b6f55fa738f4e3cc5a2fa"
 	publicV3DatasetVersion          = "3.1.0"
 	publicV3ModelRevision           = "614241f622f53c4eeff9890bdc4f31cfecc418b3"
 	publicV3HybridCandidateName     = "public-v3-legacy-raw-hybrid-rrf60-candidate"

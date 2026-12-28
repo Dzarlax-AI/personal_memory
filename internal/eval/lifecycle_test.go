@@ -2,6 +2,7 @@ package eval
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +14,7 @@ import (
 func TestPresentFactCandidatesCurrentIntent(t *testing.T) {
 	points := []qdrant.Point{
 		lifecyclePoint("ordinary", 0.99, map[string]any{"lifecycle_state": "current", "canonical": false}),
-		lifecyclePoint("canonical", 0.70, map[string]any{"lifecycle_state": "current", "canonical": true}),
+		lifecyclePoint("canonical", 0.98, map[string]any{"lifecycle_state": "current", "canonical": true}),
 		lifecyclePoint("old", 1, map[string]any{"lifecycle_state": "historical"}),
 		lifecyclePoint("replaced", .98, map[string]any{"lifecycle_state": "superseded", "superseded_by": []any{"canonical"}}),
 		lifecyclePoint("argued", .97, map[string]any{"lifecycle_state": "disputed"}),
@@ -30,6 +31,38 @@ func TestPresentFactCandidatesCurrentIntent(t *testing.T) {
 	assertCandidate(t, got.report, "replaced", lifecycle.Superseded, PresentationSuppress, ReasonSuperseded)
 	assertCandidate(t, got.report, "argued", lifecycle.Disputed, PresentationSuppress, ReasonDisputed)
 	if got.canonical.CanonicalPreferenceChecks != 1 || got.canonical.CanonicalPreferenceViolations != 0 {
+		t.Fatalf("canonical metrics = %#v", got.canonical)
+	}
+}
+
+func TestPresentFactCandidatesKeepsCloserFactAheadOfDistantCanonical(t *testing.T) {
+	points := []qdrant.Point{
+		lifecyclePoint("ordinary", 0.90, map[string]any{"lifecycle_state": "current", "canonical": false}),
+		lifecyclePoint("canonical", 0.80, map[string]any{"lifecycle_state": "current", "canonical": true}),
+		lifecyclePoint("expired", 0.99, map[string]any{"lifecycle_state": "current", "canonical": true, "valid_until": "2020-01-01"}),
+	}
+	for _, hybrid := range []bool{false, true} {
+		got := presentFactCandidatesWithOrder(Query{ID: "q", Intent: QueryIntentCurrent}, points, time.Now(), hybrid)
+		if ids := resultIDs(got.results); strings.Join(ids, ",") != "ordinary,canonical" {
+			t.Fatalf("hybrid=%v result IDs = %v, want the closer fact first", hybrid, ids)
+		}
+		assertCandidate(t, got.report, "ordinary", lifecycle.Current, PresentationInclude, ReasonCurrentTruth)
+		assertCandidate(t, got.report, "canonical", lifecycle.Current, PresentationInclude, ReasonCurrentTruth)
+		if got.canonical.CanonicalPreferenceChecks != 0 {
+			t.Fatalf("canonical metrics = %#v", got.canonical)
+		}
+	}
+}
+
+func TestUnscoredEvidenceDoesNotChangeCanonicalPreference(t *testing.T) {
+	retrieved := []qdrant.Point{
+		lifecyclePoint("canonical", -.10, map[string]any{"lifecycle_state": "current", "canonical": true}),
+	}
+	// Exact-ID evidence has no similarity score.
+	evidence := append(retrieved, lifecyclePoint("ordinary", 0, map[string]any{"lifecycle_state": "current"}))
+	got := presentFactEvidence(Query{ID: "q", Intent: QueryIntentCurrent}, evidence, retrieved, time.Now(), false)
+	assertCandidate(t, got.report, "ordinary", lifecycle.Current, PresentationDemote, ReasonCanonicalPreference)
+	if got.canonical.CanonicalPreferenceChecks != 1 {
 		t.Fatalf("canonical metrics = %#v", got.canonical)
 	}
 }
@@ -357,5 +390,42 @@ func transitionScenario(
 		SourceLifecycle: validLifecyclePayload(sourceState),
 		TargetLifecycle: target, ExpectedValid: expectedValid,
 		ExpectedReasonCode: string(reason),
+	}
+}
+
+func TestDecodeReportRejectsMissingCanonicalPreference(t *testing.T) {
+	for _, path := range []string{"v2/baseline.json", "v3/baseline.json", "v3/hybrid-rrf60-candidate.json"} {
+		t.Run(path, func(t *testing.T) { rejectsMissingCanonicalPreference(t, path) })
+	}
+}
+
+func rejectsMissingCanonicalPreference(t *testing.T, path string) {
+	data, err := os.ReadFile("../../evaldata/public/" + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := DecodeReport(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range report.Queries {
+		if report.Queries[i].Lifecycle == nil {
+			continue
+		}
+		candidates := report.Queries[i].Lifecycle.Candidates
+		for j := range candidates {
+			if candidates[j].Decision == PresentationDemote {
+				candidates[j].Decision = PresentationInclude
+				candidates[j].ReasonCodes = []LifecycleReasonCode{ReasonCurrentTruth}
+			}
+		}
+	}
+	report.Lifecycle.Aggregate.CanonicalPreferenceChecks = 0
+	tampered, err := json.Marshal(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DecodeReport(tampered); err == nil || !strings.Contains(err.Error(), "inconsistent decision") {
+		t.Fatalf("tampered report error = %v", err)
 	}
 }

@@ -45,7 +45,7 @@ mismatch. See the [configuration examples and migration procedure](https://githu
 | --- | --- | --- |
 | `MEMORY_USER` | `claude` | Fact metadata user. |
 | `CACHE_TTL` | `60` seconds | Recall-cache TTL; must be positive. Fact changes clear the cache; `recall_count` in a cached result can lag by up to the TTL. |
-| `DEDUP_THRESHOLD` | `0.97` | Duplicate cosine threshold. |
+| `DEDUP_THRESHOLD` | `0.97` | Duplicate cosine threshold. A fact with different digits is never a duplicate; a changed sign alone is not detected. |
 | `RELATED_FACT_LOW` | `0.60` | Minimum related-fact cosine threshold; less than `DEDUP_THRESHOLD`. |
 | `CONTRADICTION_LOW` | none | Deprecated fallback for `RELATED_FACT_LOW`; the new variable wins when both are set. |
 | `MUTATION_MATCH_THRESHOLD` | `0.90` | Similarity-based mutation threshold. |

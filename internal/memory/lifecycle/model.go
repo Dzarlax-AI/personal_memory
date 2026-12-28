@@ -418,16 +418,68 @@ func IsCurrentTruth(view View, expired bool) bool {
 	return view.Valid && !expired && view.State == Current
 }
 
+// CanonicalPreferenceMargin is how far below the best current match a canonical
+// fact may score and still be preferred in recall. The hint settles near-ties;
+// it must not lift a merely canonical fact over a clearly closer answer.
+const CanonicalPreferenceMargin = 0.02
+
 // SortCandidates applies lifecycle authority tiers without changing scores.
+// Every canonical current fact ranks first; recall uses SortRecallCandidates.
 func SortCandidates(candidates []Candidate) {
+	sortByTier(candidates, func(candidate Candidate) int { return rankTier(candidate.View) })
+}
+
+// PreferredCanonical returns the point IDs of canonical current facts within
+// CanonicalPreferenceMargin of the best current score. Pass only facts eligible
+// for the result: an expired fact must not set the best score.
+func PreferredCanonical(candidates []Candidate) map[string]bool {
+	best := math.Inf(-1)
+	for _, candidate := range candidates {
+		if candidate.View.Valid && candidate.View.State == Current && isFinite(candidate.Score) {
+			best = math.Max(best, candidate.Score)
+		}
+	}
+	preferred := make(map[string]bool)
+	for _, candidate := range candidates {
+		view := candidate.View
+		if view.Valid && view.State == Current && view.Canonical && isFinite(candidate.Score) &&
+			candidate.Score >= best-CanonicalPreferenceMargin {
+			preferred[candidate.PointID] = true
+		}
+	}
+	return preferred
+}
+
+// SortRecallCandidates orders like SortCandidates, but only the preferred
+// canonical facts outrank ordinary current ones.
+func SortRecallCandidates(candidates []Candidate, preferred map[string]bool) {
+	sortByTier(candidates, func(candidate Candidate) int {
+		return RecallTier(candidate.View, preferred[candidate.PointID])
+	})
+}
+
+// RecallTier is the recall authority tier; lower ranks first.
+func RecallTier(view View, preferred bool) int {
+	tier := rankTier(view)
+	if tier == canonicalTier && !preferred {
+		return currentTier
+	}
+	return tier
+}
+
+func isFinite(score float64) bool {
+	return !math.IsNaN(score) && !math.IsInf(score, 0)
+}
+
+func sortByTier(candidates []Candidate, tier func(Candidate) int) {
 	sort.SliceStable(candidates, func(i, j int) bool {
-		leftFinite := !math.IsNaN(candidates[i].Score) && !math.IsInf(candidates[i].Score, 0)
-		rightFinite := !math.IsNaN(candidates[j].Score) && !math.IsInf(candidates[j].Score, 0)
+		leftFinite := isFinite(candidates[i].Score)
+		rightFinite := isFinite(candidates[j].Score)
 		if leftFinite != rightFinite {
 			return leftFinite
 		}
-		leftTier := rankTier(candidates[i].View)
-		rightTier := rankTier(candidates[j].View)
+		leftTier := tier(candidates[i])
+		rightTier := tier(candidates[j])
 		if leftTier != rightTier {
 			return leftTier < rightTier
 		}
@@ -438,6 +490,11 @@ func SortCandidates(candidates []Candidate) {
 	})
 }
 
+const (
+	canonicalTier = 0
+	currentTier   = 1
+)
+
 func rankTier(view View) int {
 	if !view.Valid {
 		return 5
@@ -445,9 +502,9 @@ func rankTier(view View) int {
 	switch view.State {
 	case Current:
 		if view.Canonical {
-			return 0
+			return canonicalTier
 		}
-		return 1
+		return currentTier
 	case Disputed:
 		return 2
 	case Historical:

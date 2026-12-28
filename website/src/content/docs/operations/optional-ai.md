@@ -137,7 +137,7 @@ Explicit caller grouping always wins, including legacy one-tag primary promotion
 
 ## Recall behavior
 
-The model sees the existing eligible semantic candidate pool, at most 20 candidates. It cannot recover an omitted fact. All namespace/tag/lifecycle/expiry/quarantine filters remain enforced. Relevance only changes ordering within an equal lifecycle authority tier; semantic scores and ranks stay intact. The existing lifecycle order is canonical current, other current, disputed, historical, superseded. Invalid/incomplete results or none-relevant responses return the baseline. Actual returned facts receive recall increments once.
+The model sees the existing eligible semantic candidate pool, at most 20 candidates. It cannot recover an omitted fact. All namespace/tag/lifecycle/expiry/quarantine filters remain enforced. Relevance only changes ordering within an equal lifecycle authority tier; semantic scores and ranks stay intact. The existing lifecycle order is preferred canonical current (within 0.02 of the best current match), other current, disputed, historical, superseded. Invalid/incomplete results or none-relevant responses return the baseline. Actual returned facts receive recall increments once.
 
 AI-ranked responses require candidate revalidation. The runtime may bypass caching for this optional mode to avoid publishing an order based on stale metadata. Ordinary disabled reads keep their existing cache behavior. Shadow comparisons sample eligible cache misses, rather than issuing another call for every cache hit.
 
