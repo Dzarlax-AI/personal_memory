@@ -4,7 +4,7 @@ title: MCP tools
 
 Memory writes: `store_fact`, `update_fact`, `set_fact_lifecycle`, `delete_fact`, `forget_old`, and `import_facts`.
 
-Memory reads: `recall_facts`, `list_facts`, `find_related`, `get_stats`, `list_tags`, and `export_facts`.
+Memory reads: `recall_facts`, `list_facts`, `find_related`, `review_memory`, `get_stats`, `list_tags`, and `export_facts`.
 
 When enabled, RAG adds `search_documents` and `reindex_documents`; Todoist adds `get_projects`, `get_labels`, `get_tasks`, `create_task`, `update_task`, `complete_task`, and `delete_task`.
 
@@ -42,6 +42,31 @@ structured recall and retained by export/import. Updating text without replaceme
 subject fields clears the old declaration to avoid stale component context.
 Unchanged text preserves it. Updates and imports do not run project inference.
 Legacy calls without either optional field retain the original judgment wire format.
+
+## Memory review
+
+`review_memory` lists current facts that may need cleaning up. It is read-only:
+it does not change facts, run an AI model, or count as a recall. The connected
+assistant reads the candidates, proposes changes, and applies the ones you
+confirm with `update_fact`, `set_fact_lifecycle`, or `delete_fact`.
+
+Call it without `kind` for counts, then with one of these kinds:
+
+| Kind | Facts listed |
+| --- | --- |
+| `similar` | Pairs with close meaning, most similar first. `different_numbers` marks pairs whose versions, dates, or amounts differ. |
+| `expired` | Past `valid_until`. Recall already hides them. |
+| `unused` | Not permanent, and neither changed nor recalled for `days` (90 by default), longest unused first. |
+| `ungrouped` | No `primary_tag`. `suggested_primary_tags` lists the fact's tags that already group other facts in the same namespace. |
+
+A candidate is not necessarily wrong. Similar facts can both be correct, and an
+unused fact can still matter. The server does not remember earlier decisions, so
+a pair you chose to keep appears again.
+
+`min_similarity` changes the lowest similarity for pairs. Its default is the
+configured `mutation` threshold. Results are paged with `limit` (10 by default,
+at most 50) and `offset`. The comparison covers at most 3,000 unexpired facts;
+set `namespace` in a larger memory.
 
 ## Document search contract
 

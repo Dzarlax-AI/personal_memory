@@ -59,7 +59,7 @@ internal/
   embeddings/              — legacy TEI client plus purpose-aware local/cloud backend adapters
   embeddingmigration/      — bounded manifest-bound embedding prepare/apply/verify
   memory/
-    server.go              — 12 memory MCP tools
+    server.go              — memory MCP tools
     cache.go               — in-memory cache with TTL + invalidation
     lifecycle/             — normalized lifecycle model, validation, authority ranking
     lifecycle_adapter.go   — memory read-path filters, formatting, and lifecycle counts
@@ -96,6 +96,7 @@ integrationbundle/         — embedded manifest/policy/templates, validated ren
 - `recall_facts(query, tags?, namespace?, limit?, lifecycle_mode?, as_of?)` — lifecycle-ranked semantic search; defaults to valid, non-expired current facts, supports `current`/`history`/`as_of`/`include_all`, and async-increments `recall_count`
 - `list_facts(tags?, namespace?)` — list all facts with metadata
 - `find_related(query, namespace?, limit?)` — lifecycle-ranked related facts with cosine scores; valid superseded facts remain eligible above the duplicate threshold
+- `review_memory(kind?, namespace?, days?, min_similarity?, limit?, offset?)` — read-only cleanup candidates among valid current facts: `similar` pairs, `expired`, `unused`, `ungrouped`; without `kind` returns counts
 - `get_stats()` — counts, namespace/tag breakdown, most recalled
 - `list_tags(namespace?)` — all tags with counts
 - `export_facts(namespace?)` — export as JSON
@@ -205,6 +206,10 @@ Never hardcode credentials. Use `.env` file (excluded from git).
 - `find_related`, `list_facts`, `export_facts`, `get_stats`, and Viz retain history-inspection visibility as defined in `website/src/content/docs/lifecycle/fact-lifecycle-contract.md`; malformed explicit lifecycle metadata remains inspectable but is never current truth.
 - Lifecycle writes are explicit and validated. `store_fact`/`update_fact` preserve old-client behavior when lifecycle inputs are omitted; `set_fact_lifecycle` uses exact IDs and a lifecycle-only ordered Qdrant batch without re-embedding.
 - Lifecycle migration is standalone, dry-run-first, manifest-backed, and never runs at startup. Apply/rollback require stopped writers; rollback uses compare-before-restore and never overwrites post-migration lifecycle changes.
+
+### memory/review.go
+- `review_memory` never writes, embeds, calls a model, or counts recalls. The calling client judges the candidates and applies confirmed changes with the existing tools by `point_id`
+- `similar` compares stored vectors pairwise from the mutation-match threshold upwards. Above 3,000 unexpired facts it refuses instead of returning a partial comparison; counts then report `similar: null`
 
 ### memory/lifecycle and lifecycle_adapter.go
 - `lifecycle.Parse(payload, pointID)` is the single normalization and validation boundary. Only a payload with no lifecycle fields is treated as legacy current; malformed explicit metadata returns a non-sensitive invalid view and must not panic.

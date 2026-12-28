@@ -112,6 +112,7 @@ Changing a lifecycle state does not automatically create, edit, or validate the 
 | `recall_facts`, `include_all` | Include | Include | Include | Uncertain | No | No |
 | Operational context tool and HTTP endpoint | Yes | No | No | No | No | No |
 | `find_related` | Yes | Yes | Yes | Yes | Yes, labeled invalid | No |
+| `review_memory` | Yes | No | No | No | No | Only with `kind=expired` |
 | `list_facts` | Yes | Yes | Yes | Yes | Yes, labeled invalid | Yes |
 | `export_facts` | Yes | Yes | Yes | Yes | Yes, raw payload | Yes |
 | `get_stats` | Yes | Yes | Yes | Yes | Counted separately | Counted separately |
