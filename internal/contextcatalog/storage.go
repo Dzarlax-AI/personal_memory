@@ -2,11 +2,9 @@ package contextcatalog
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Dzarlax-AI/personal-memory/internal/aipolicy"
 	"io"
 	"os"
 	"path/filepath"
@@ -146,13 +144,6 @@ func PublishWithMetadata(dir string, snapshot Snapshot, expectedActiveHash strin
 	return publishLockedMetadata(dir, snapshot, expectedActiveHash, metadata)
 }
 
-// publishLocked publishes while the caller holds lockName. Keeping this
-// helper separate lets registry mutations compare, edit, and publish one
-// generation without releasing the same lock or deadlocking in Publish.
-func publishLocked(dir string, snapshot Snapshot, expectedActiveHash string) (string, error) {
-	return publishLockedMetadata(dir, snapshot, expectedActiveHash, PublishMetadata{})
-}
-
 func publishLockedMetadata(dir string, snapshot Snapshot, expectedActiveHash string, metadata PublishMetadata) (string, error) {
 	return publishLockedMetadataSkipping(dir, snapshot, expectedActiveHash, metadata, "")
 }
@@ -261,7 +252,7 @@ func activeHash(dir string) (string, error) {
 }
 
 func ensureDirTree(dir string) error {
-	return aipolicy.SecureDir(dir)
+	return secureDir(dir)
 }
 
 func checkDirTree(dir string, create bool) error {
@@ -420,45 +411,4 @@ func syncDir(path string) error {
 	}
 	defer f.Close()
 	return f.Sync()
-}
-
-// GuardGeneration prevents cooperating publishers from changing the active
-// generation until release. Lock acquisition is bounded by the caller context.
-func GuardGeneration(ctx context.Context, dir, expected string) (func(), error) {
-	if err := checkDirTree(dir, false); err != nil {
-		return nil, err
-	}
-	f, err := openRegular(filepath.Join(dir, lockName), unix.O_CREAT|unix.O_RDWR, 0600)
-	if err != nil {
-		return nil, err
-	}
-	release := func() { _ = unix.Flock(int(f.Fd()), unix.LOCK_UN); _ = f.Close() }
-	for {
-		if err = ctx.Err(); err != nil {
-			release()
-			return nil, err
-		}
-		err = unix.Flock(int(f.Fd()), unix.LOCK_SH|unix.LOCK_NB)
-		if err == nil {
-			break
-		}
-		if !errors.Is(err, unix.EWOULDBLOCK) && !errors.Is(err, unix.EAGAIN) {
-			release()
-			return nil, err
-		}
-		timer := time.NewTimer(10 * time.Millisecond)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			release()
-			return nil, ctx.Err()
-		case <-timer.C:
-		}
-	}
-	_, hash, err := LoadActive(dir)
-	if err != nil || hash != expected {
-		release()
-		return nil, ErrConflict
-	}
-	return release, nil
 }

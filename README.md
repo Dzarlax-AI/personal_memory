@@ -22,8 +22,7 @@ be marked historical or superseded, while ordinary recall uses current context.
 
 For longer material, keep the original Markdown files in your knowledge base.
 Document search returns relevant passages and relative file paths. The dashboard
-lets you inspect facts, explore similar entries, browse indexed documents, and
-review AI-generated project-description proposals.
+lets you inspect facts, explore similar entries, and browse indexed documents.
 
 The client still needs instructions to use memory: connecting an MCP endpoint
 makes tools available; the [client integration bundle](https://dzarlax-ai.github.io/personal_memory/integration-bundle/guide/)
@@ -36,14 +35,14 @@ provides the policy for when to recall, save, and keep tasks in Todoist.
 | **Remember across sessions** | Store and retrieve facts with namespaces, tags, provenance, and expiry. |
 | **Keep current context clear** | Distinguish current, historical, superseded, and disputed facts; inspect history explicitly. |
 | **Search your documents** | Incrementally index Markdown/text files and search chunks directly or through folder summaries. |
-| **See what is stored** | Use the Memory, AI Updates, Quality, and Documents workspace, with graph and timeline views for exploration. |
+| **Clean up with your assistant** | `review_memory` lists similar, expired, unused, and ungrouped facts; the assistant proposes changes and applies the ones you confirm. |
+| **See what is stored** | Use the Memory, Quality, and Documents workspace, with graph and timeline views for exploration. |
 | **Choose your embedding backend** | Run TEI or llama.cpp locally, or explicitly select OpenAI or Google Gemini; facts and documents can use separate profiles. |
 | **Connect task tools** | Enable a separate Todoist MCP endpoint with its token kept on the server. |
 | **Maintain your data** | Export facts, take Qdrant snapshots, and use explicit maintenance and migration workflows. |
 
-Document search, the browser workspace, Todoist, and optional AI features are
-separately configured. The basic fact-memory service works without a generative
-model or AI catalog.
+Document search, the browser workspace, and Todoist are separately configured.
+The service runs without a generative model.
 
 ## Architecture
 
@@ -94,26 +93,18 @@ flowchart TB
 | --- | --- |
 | **Qdrant collections** | Fact text, tags, lifecycle metadata, and vectors; separate collections for document chunks and folder summaries. Profile bindings can select different collection names. |
 | **Document directory** | Your original files, mounted into the server/indexer for document search. |
-| **Optional AI state and catalog** | Project descriptions, proposals, publication history, and maintenance run records on persistent disk. |
+| **Project catalog** | Optional client-declared project descriptions and proposals on persistent disk. |
 | **Client integration** | Client-side policy and instructions installed by the versioned integration bundle. |
 
 The browser workspace is served by the Go binary; no separate frontend server is
 needed. Its graph connects facts by vector similarity, so an edge means semantic
 proximity, rather than a verified entity relationship.
 
-### Optional AI and project descriptions
+### No AI model on the server
 
-Embeddings support ordinary semantic search. Separately enabled AI features can
-propose project groupings for new facts, rank recall candidates, or maintain
-project descriptions. **AI Updates** exposes proposal comparisons, evidence,
-assessments, run diagnostics, and published description history.
-
-These features are experimental and disabled by default. Catalog maintenance
-publishes through review by default; an explicit evidence-bounded policy can
-allow automatic publication. Provider access, data-egress permissions, and
-budgets are configured independently of embedding selection. See
-[optional AI memory features](https://dzarlax-ai.github.io/personal_memory/operations/optional-ai/)
-for the exact controls and limitations.
+Embeddings support semantic search; the server runs no generative model. To clean
+up stored facts, the connected assistant calls `review_memory`, proposes changes,
+and applies the ones you confirm.
 
 ### Connections and trust boundaries
 

@@ -7,19 +7,23 @@ import (
 	"errors"
 	"io"
 
-	"github.com/Dzarlax-AI/personal-memory/internal/aijudgment"
 	"github.com/Dzarlax-AI/personal-memory/internal/contextcatalog"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 )
 
+// ConfigureRegistration must run before RegisterTools. It performs no storage
+// writes.
+func (s *Server) ConfigureRegistration(cfg contextcatalog.Config) {
+	s.registration = cfg
+}
+
 func (s *Server) registerProjectTool(srv *server.MCPServer) {
-	a := s.aiState()
-	if a == nil || !a.cfg.Registration.Active() {
+	if !s.registration.Enabled {
 		return
 	}
 	srv.AddTool(mcp.NewTool("ensure_project",
-		mcp.WithDescription("Register bounded client-declared project context without inference. Registration is scoped to this deployment's configured memory owner. Repeating stable project_key is idempotent; changed descriptions create review proposals. Failure leaves ordinary memory usable. Excerpts are untrusted data; omit secrets, absolute paths and credential URLs."),
+		mcp.WithDescription("Register bounded client-declared project context. Registration is scoped to this deployment's configured memory owner. Repeating stable project_key is idempotent; changed descriptions create review proposals. Failure leaves ordinary memory usable. Excerpts are untrusted data; omit secrets, absolute paths and credential URLs."),
 		mcp.WithRawOutputSchema(json.RawMessage(`{"type":"object","additionalProperties":false,"required":["status"],"properties":{"status":{"type":"string","enum":["created","existing","proposed_update","ambiguous","disabled","unavailable"]},"project_id":{"type":"string"},"tag":{"type":"string"},"catalog_hash":{"type":"string"}}}`)),
 		mcp.WithReadOnlyHintAnnotation(false), mcp.WithDestructiveHintAnnotation(false), mcp.WithIdempotentHintAnnotation(true), mcp.WithOpenWorldHintAnnotation(false),
 		mcp.WithSchemaAdditionalProperties(false),
@@ -68,8 +72,7 @@ func registrationArguments(args map[string]interface{}) (contextcatalog.Registra
 }
 
 func (s *Server) ensureProject(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	a := s.aiState()
-	if a == nil || !a.cfg.Registration.Active() {
+	if !s.registration.Enabled {
 		return projectRegistrationResult(contextcatalog.RegistrationResult{Status: "disabled"}), nil
 	}
 	input, err := registrationArguments(req.GetArguments())
@@ -82,39 +85,13 @@ func (s *Server) ensureProject(ctx context.Context, req mcp.CallToolRequest) (*m
 	if ctx.Err() != nil {
 		return projectRegistrationResult(contextcatalog.RegistrationResult{Status: "unavailable"}), nil
 	}
-	result, err := contextcatalog.EnsureProject(a.cfg.CatalogDir, s.user, input)
+	result, err := contextcatalog.EnsureProject(s.registration.CatalogDir, s.user, input)
 	if err != nil {
 		return projectRegistrationResult(contextcatalog.RegistrationResult{Status: "unavailable"}), nil
 	}
-	// Baseline cached reads also distinguish the new catalog generation when the
-	// caller explicitly provides project context. No fact cache mutation is needed.
 	return projectRegistrationResult(result), nil
 }
 func projectRegistrationResult(result contextcatalog.RegistrationResult) *mcp.CallToolResult {
 	raw, _ := json.Marshal(result)
 	return mcp.NewToolResultStructured(result, string(raw))
-}
-
-func (s *Server) resolveRecallProject(args map[string]interface{}, options *LifecycleRecallOptions) error {
-	raw, supplied := args["project_context_id"]
-	if !supplied {
-		return nil
-	}
-	id, ok := raw.(string)
-	if !ok || len(id) != 64 {
-		return errors.New("invalid project_context_id")
-	}
-	a := s.aiState()
-	if a == nil || a.cfg.CatalogDir == "" {
-		return errors.New("project context unavailable; omit project_context_id to continue baseline memory")
-	}
-	entry, hash, err := contextcatalog.ResolveProject(a.cfg.CatalogDir, s.user, id)
-	if err != nil || !contextcatalog.Eligible(entry) {
-		return errors.New("project context unavailable; omit project_context_id to continue baseline memory")
-	}
-	safe := aijudgment.DescribeProject(entry)
-	options.ProjectContext = &safe
-	options.ProjectContextID = id
-	options.CatalogHash = hash
-	return nil
 }

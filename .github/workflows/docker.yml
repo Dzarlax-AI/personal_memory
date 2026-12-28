@@ -14,10 +14,6 @@ on:
       - "Dockerfile"
       - "deploy/local/**"
       - "scripts/*local-release*"
-      - "scripts/summarize-ai-shadow.py"
-      - "scripts/test_summarize_ai_shadow.py"
-      - "scripts/test_ai_review_dates.js"
-      - "scripts/test_ai_review_auth.js"
       - "Makefile"
       - "evaldata/public/**"
       - "conformancedata/public/**"
@@ -38,10 +34,6 @@ on:
       - "Dockerfile"
       - "deploy/local/**"
       - "scripts/*local-release*"
-      - "scripts/summarize-ai-shadow.py"
-      - "scripts/test_summarize_ai_shadow.py"
-      - "scripts/test_ai_review_dates.js"
-      - "scripts/test_ai_review_auth.js"
       - "Makefile"
       - "evaldata/public/**"
       - "conformancedata/public/**"
@@ -74,11 +66,8 @@ jobs:
         with:
           go-version: "1.27.3"
       - run: make dev-deps
-      - name: Validate AI Review browser behavior
-        run: |
-          node scripts/test_ai_review_dates.js
-          node scripts/test_ai_review_auth.js
-          node --test internal/viz/ai_updates.test.cjs internal/viz/focus_return.test.cjs
+      - name: Validate dashboard browser behavior
+        run: node --test internal/viz/focus_return.test.cjs
       - name: Validate local release assets
         run: ./scripts/test-local-release.sh
       - name: Wait for Qdrant
@@ -100,8 +89,6 @@ jobs:
             -- ./...
         env:
           QDRANT_TEST_URL: http://127.0.0.1:6333
-      - name: Test write-shadow journal compatibility
-        run: python3 -m unittest scripts/test_summarize_ai_shadow.py
       - name: Publish test summary
         if: always()
         shell: bash

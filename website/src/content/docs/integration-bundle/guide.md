@@ -36,7 +36,7 @@ Use the recommendation workflow only after discovering the exact `get_write_reco
 
 Read once. If the result is `pending`, make at most one delayed follow-up read with the same reference. If it remains pending, stop and retain the reference for a later explicit user-requested check. Never retry inference. Preserve `pending`, `decided`, `abstained`, `failed`, `outdated`, `not_found`, and `unavailable` as distinct statuses. Show `suggested_primary_tag` and `recommended_related_tags` as recommendations. Keep abstention distinctions such as `non_project`, `multiple_projects`, `other_project`, and `insufficient_context`. Every response is unapplied. Do not add `allow_ai_processing`, infer consent, automatically apply tags, or edit fact content, namespace, or lifecycle. Explicit client tags and primary tags remain authoritative.
 
-The English [client example](https://github.com/Dzarlax-AI/personal_memory/blob/main/docs/examples/write-recommendations-client.md) shows the bounded read sequence and status handling. The recommendation workflow cases are synthetic contract checks, not evidence from a live proprietary client.
+Current servers no longer provide this tool, so clients follow the baseline memory flow. The instructions stay in bundle 0.3.0 for older servers. The recommendation workflow cases are synthetic contract checks, not evidence from a live proprietary client.
 
 No prompt, memory content, document content, task content, credential, user identifier, path, endpoint, vector, or hidden reasoning is embedded in the bundle.
 

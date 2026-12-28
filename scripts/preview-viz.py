@@ -2,7 +2,7 @@
 """Loopback-only dashboard preview using synthetic fixtures, never real services.
 
 Run python3 scripts/preview-viz.py --port 8767. Data is in memory and resets
-on restart. Scenarios: full, empty, disabled, partial, errors. This verifies
+on restart. Scenarios: full, empty, disabled, errors. This verifies
 frontend behavior; real backend persistence/auth are covered by Go tests.
 """
 import argparse
@@ -17,16 +17,8 @@ from urllib.parse import urlparse, parse_qs
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "internal/viz/static"
-H = lambda value: value * 64
-DIGEST, PROJECT = H("a"), H("b")
-RUN_ID = "20261024T083000000000000Z-demo-00000001"
 LOCK = threading.Lock()
-STATE = {"assessments": {}, "writes": 0, "hold": False, "policy_revision": 0, "operations": {}}
-BASE = {"namespace": "projects", "tag": "example-project", "name": "Example Project", "summary": "An application that combines information from several sources.", "owned_components": ["Web interface"], "aliases": [], "boundaries": [], "uses": [], "shared_with": [], "positive_examples": [], "negative_examples": [], "review_status": "declared", "client_evidence": []}
-PROPOSED = {**BASE, "summary": "A web application that presents information from connected services through a dedicated API.", "owned_components": ["Web interface", "Application API"]}
-PROJECT_DATA = {"project_id": PROJECT, "namespace": "projects", "tag": "example-project", "original": BASE, "base": BASE, "proposed": PROPOSED, "current": BASE, "base_entry_hash": H("c"), "proposed_entry_hash": H("d"), "current_entry_hash": H("c"), "current_state": "present", "identity_status": "verified", "drift": False}
-DRAFT = {"availability": "available", "draft_status": "available", "assessment_writable": True, "run_id": RUN_ID, "sha256": DIGEST, "scope": "catalog_only", "current_status": "available", "base_catalog_hash": H("e"), "current_catalog_hash": H("e"), "projects": [PROJECT_DATA], "evidence": [{"alias": "source1", "kind": "client_readme", "available": True, "text": "Synthetic source: the project contains its web interface and application API."}]}
-RUN = {"run_id": RUN_ID, "history_status": "completed", "started": {"started_at": "2026-10-24T08:30:00Z", "model": "fixture-model", "scope": "catalog_only"}, "completion": {"outcome": "succeeded", "duration_ms": 12000, "provider_attempts": 1, "usage_known": True, "input_tokens": 1200, "output_tokens": 300, "counts_known": True, "projects_completed": 1, "projects_skipped": 0}, "drafts": [{"sha256": DIGEST, "status": "available"}], "events": [{"at": "2026-10-24T08:30:12Z", "type": "draft_saved", "count": 1}]}
+STATE = {"writes": 0}
 FACTS = []
 for i, text in enumerate(["The API and web application share one repository.", "The project owns its user interface and API.", "Record the reason behind architectural decisions.", "Use explicit versioned contracts between services.", "The application previously used a separate API repository.", "Literal text: <script>window.fixtureInjected=true</script>"]):
     FACTS.append({"id": f"demo-{i+1}", "text": text, "text_missing": False, "namespace": "projects" if i < 2 or i == 4 else "tech", "tags": ["example-project" if i < 2 or i == 4 else "architecture"], "primary_tag": "example-project" if i < 2 or i == 4 else "architecture", "created_at": f"2026-10-{24-i:02d}T08:00:00Z", "permanent": i == 0, "recall_count": 0 if i == 2 else i+1, "lifecycle": {"state": "historical" if i == 4 else "current", "valid": True, "canonical": i == 0, "legacy": False, "verified_at": "2026-10-24T08:00:00Z", "provenance": {"source_present": True, "source": "README", "has_reference": True, "reference": "Architecture"}, "supersedes": [], "superseded_by": []}})
@@ -73,21 +65,6 @@ class Handler(BaseHTTPRequestHandler):
                 if ARGS.scenario == "disabled":
                     return self.send_json({"error": "Disabled"}, 404)
                 return self.send_json({**DOCS, "folders": []} if ARGS.scenario == "empty" else DOCS)
-            if path == "/viz/api/ai-review/status":
-                return self.send_json({"availability": "unavailable" if ARGS.scenario == "disabled" else "available", "model": "fixture-model", "mode": "catalog_only", "publication": "review", "scheduler_enabled": False, "assessment_writable": True, "history": "available"})
-            if path == "/viz/api/ai-review/runs":
-                return self.send_json({"runs": [] if ARGS.scenario in ("empty", "disabled") else [RUN, {"run_id": "demo-no-change", "started": {**RUN["started"], "started_at": "2026-10-24T14:30:00Z"}, "completion": {"outcome": "skipped", "reason_code": "no_changes"}, "drafts": []}], "next_cursor": "" if ARGS.scenario != "partial" else "demo-next", "availability": "available", "complete": ARGS.scenario != "partial"})
-            if "/drafts/" in path:
-                if path.endswith("/assessments"):
-                    return self.send_json({"assessments": list(STATE["assessments"].values())})
-                return self.send_json(DRAFT)
-            if "/runs/" in path:
-                return self.send_json({"run": RUN})
-            if path.endswith("/versions"):
-                return self.send_json({"versions": [{"kind": "registration", "snapshot_hash": H("e"), "entry_hash": H("c"), "created_at": "2026-10-24T07:00:00Z", "diff": ["summary"]}, {"kind": "manual", "snapshot_hash": H("f"), "entry_hash": H("a"), "created_at": "2026-10-20T07:00:00Z", "diff": ["summary"]}], "current_hash": H("e"), "current_entry": BASE, "policy": {"current_entry_hash": H("c"), "hold": STATE["hold"], "revision": STATE["policy_revision"]}})
-            if "/catalog-operations/" in path:
-                op = path.rsplit("/", 1)[1]
-                return self.send_json(STATE["operations"].get(op, {"error": "No recorded operation"}), 200 if op in STATE["operations"] else 404)
             return self.send_json({"error": "Unknown fixture route"}, 404)
         if path.startswith("/viz/assets/"):
             asset = (STATIC / "assets" / path.removeprefix("/viz/assets/")).resolve()
@@ -123,15 +100,6 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"error": "Invalid JSON"}, 400)
         path = urlparse(self.path).path
         with LOCK:
-            if "/assessments/" in path:
-                previous = STATE["assessments"].get(PROJECT)
-                revision = previous["revision"] if previous else 0
-                if body.get("expected_revision", 0) != revision:
-                    return self.send_json({"error": "assessment revision conflict"}, 409)
-                item = {"project_id": PROJECT, "revision": revision + 1, "saved_at": "2026-10-24T16:00:00Z", "drift": False, "request": body}
-                STATE["assessments"][PROJECT] = item
-                STATE["writes"] += 1
-                return self.send_json(item)
             if path.endswith("/tags"):
                 point = path.split("/")[4]
                 fact = next((f for f in FACTS if f["id"] == point), None)
@@ -140,22 +108,6 @@ class Handler(BaseHTTPRequestHandler):
                 fact.update({"tags": body.get("tags", []), "primary_tag": body.get("primary_tag", "")})
                 STATE["writes"] += 1
                 return self.send_json(fact)
-            if path.endswith("/restore-preview"):
-                return self.send_json({"entry": BASE, "status": "preview"})
-            if path.endswith("/restore"):
-                STATE["hold"] = True
-                STATE["policy_revision"] += 1
-                op = {"status": "restored", "kind": "restore", "created_at": "2026-10-24T16:00:00Z"}
-                STATE["operations"][body["operation_id"]] = op
-                STATE["writes"] += 1
-                return self.send_json(op)
-            if path.endswith("/publication-hold"):
-                if body.get("expected_policy_revision") != STATE["policy_revision"]:
-                    return self.send_json({"error": "Policy changed"}, 409)
-                STATE["hold"] = bool(body.get("hold"))
-                STATE["policy_revision"] += 1
-                STATE["writes"] += 1
-                return self.send_json({"status": "applied"})
         return self.send_json({"error": "Unknown fixture mutation"}, 404)
 
     do_PUT = mutation
@@ -165,7 +117,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8767)
-    parser.add_argument("--scenario", choices=["full", "empty", "disabled", "partial", "errors"], default="full")
+    parser.add_argument("--scenario", choices=["full", "empty", "disabled", "errors"], default="full")
     ARGS = parser.parse_args()
     print(f"Synthetic dashboard: http://127.0.0.1:{ARGS.port}/viz/ ({ARGS.scenario})", flush=True)
     ThreadingHTTPServer(("127.0.0.1", ARGS.port), Handler).serve_forever()

@@ -16,7 +16,7 @@ func TestWorkspaceShellKeepsSharedFactDetailAndSectionViews(t *testing.T) {
 	}
 	source := string(html)
 	for _, expected := range []string{
-		`data-section="memory"`, `data-section="ai-review"`, `data-section="quality"`, `id="docs-tab"`,
+		`data-section="memory"`, `data-section="quality"`, `id="docs-tab"`,
 		`id="memory-view"`, `id="quality-view"`, `id="detail-panel"`, `id="history-status"`,
 		`href="/viz/overview"`, `href="/viz/graph"`, `href="/viz/timeline"`,
 	} {
