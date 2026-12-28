@@ -84,8 +84,8 @@ flowchart TB
    semantic candidates, and applies lifecycle rules. Similarity is a retrieval
    signal; it does not establish a contradiction or make a fact authoritative.
 2. **Documents:** the indexer splits source files into chunks and builds folder
-   summaries. Unchanged files are skipped. Search uses the configured flat or
-   hierarchical route and returns passages with paths relative to the document
+   summaries. Unchanged files are skipped. Search uses the configured flat,
+   hierarchical, or hybrid (meaning plus exact words) route and returns passages with paths relative to the document
    root. The standalone indexer can run separately from the server.
 
 ### Where things live
@@ -262,7 +262,7 @@ and [example JSON](docs/examples/embedding-backends/profiles.json). Mount the JS
 read-only and set `EMBED_PROFILES_FILE` to its **container path** in both the
 server and standalone indexer. `bindings.memory` selects a profile and fact
 collection; `bindings.rag` selects a profile, chunk/folder collections, and an
-explicit `flat` or `hierarchical` search mode. Facts and documents can use
+explicit `flat`, `hierarchical`, or `hybrid` search mode. Facts and documents can use
 different profiles. The example deliberately keeps E5 active.
 
 Only active cloud profiles read the secret named by `api_key_env`; keep its value

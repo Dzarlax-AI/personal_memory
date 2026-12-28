@@ -98,7 +98,7 @@ integrationbundle/         — embedded manifest/policy/templates, validated ren
 - `get_projects`, `get_labels`, `get_tasks`, `create_task`, `update_task`, `complete_task`, `delete_task`
 
 ### RAG (when `ENABLE_RAG=true`, registered on the `/memory` MCP endpoint)
-- `search_documents(query, limit?, mode?)` — hierarchical search by default: top folders first, then chunks inside those folders, with flat fallback. `mode="flat"` forces a single-collection vector search.
+- `search_documents(query, limit?, mode?)` — hierarchical search by default: top folders first, then chunks inside those folders, with flat fallback. `mode="flat"` forces a single-collection vector search. `mode="hybrid"` fuses vector and BM25 word rankings and works only when the RAG binding sets `search_mode: "hybrid"`; the configured mode applies when `mode` is omitted.
 - `reindex_documents()` — launches incremental re-indexing in a background goroutine. Skips unchanged files (SHA256 hash). Mutex-guarded — only one reindex at a time. Stale-file cleanup is aborted if the walk was incomplete or would remove >50% of the index.
 
 ## Data Model (Qdrant payload)
@@ -219,7 +219,9 @@ Never hardcode credentials. Use `.env` file (excluded from git).
 ### rag/server.go
 - `Server.EnsureIndexes` / package-level `rag.EnsureIndexes` create payload indexes after the shared embedding identity guard has created and verified collections
 - `reindex_documents` is mutex-guarded (`sync.Mutex.TryLock`) and runs on the server-lifetime context so graceful shutdown cancels in-flight reindexing
-- `search_documents` accepts only `mode=hierarchical|flat`, caps integer `limit` at 100, and returns paths relative to `RAG_DOCUMENTS_DIR`
+- `rag/hybrid.go`: vector and BM25 lists are fused with RRF (k=2, 100 candidates each); equal texts count once per list and are shown once. Word-only results have a null `score`; `matched_by` names the sources. The word index is created at startup from the RAG binding's optional `word_stemmer`
+- RAG binding `merge_short_chunks` joins chunks with fewer than 20 letters/digits outside headings to a neighbour. It changes the chunk layout, so enabling it re-embeds every document
+- `search_documents` accepts only `mode=hierarchical|flat|hybrid`, caps integer `limit` at 100, and returns paths relative to `RAG_DOCUMENTS_DIR`
 
 ### todoist/server.go
 - Thin wrapper over Todoist REST API v1 (`https://api.todoist.com/api/v1`)

@@ -45,7 +45,16 @@ Legacy calls without either optional field retain the original judgment wire for
 
 ## Document search contract
 
-`search_documents` accepts `mode="hierarchical"` (the default) or `mode="flat"`.
+`search_documents` accepts `mode="hierarchical"`, `mode="flat"`, or
+`mode="hybrid"`. Omit `mode` to use the mode configured by the operator, which is
+hierarchical unless changed. Hybrid search combines similarity of meaning with
+exact words, so it also finds ticket numbers, file names, and rare terms. It
+returns an error when the operator has not enabled it. Hybrid results add
+`matched_by` (`meaning`, `words`, or both), show fragments with the same text
+once, and set `score` to `null` when only words matched. Hybrid search always
+ranks the closest fragments first; it does not decide whether they answer the
+question.
+
 It returns only fully validated, sealed document generations. A response with
 `incomplete: true` includes `rejected_candidates` counts: `legacy_unverified`
 means an older index layout has not been reindexed; `out_of_root` means a stored

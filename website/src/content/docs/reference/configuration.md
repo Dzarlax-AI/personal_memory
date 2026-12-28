@@ -27,10 +27,23 @@ Use `.env` (not source control) for deployment values. Required values are enfor
 When `EMBED_PROFILES_FILE` is absent, legacy TEI configuration and collection
 names remain unchanged. With it, `bindings.memory` selects a profile and fact
 collection, while `bindings.rag` selects a profile, chunk/folder collections, and
-`flat` or `hierarchical` search. Only active profiles read keys or probe services.
+`flat`, `hierarchical`, or `hybrid` search. Only active profiles read keys or probe services.
 Cloud credentials are referenced by environment variable name (`api_key_env`),
 never embedded in the JSON. Cloud selection sends the selected input to the
 provider and requires permission for that data; there is no provider fallback.
+
+Optional document settings in `bindings.rag`:
+
+| Field | Default | Description |
+| --- | --- | --- |
+| `word_stemmer` | none | Language whose word forms the hybrid word index merges, for example `russian` or `english`. Requires `search_mode: "hybrid"`. |
+| `merge_short_chunks` | `false` | Join bare headings, table rules, and one-word replies to the neighbouring fragment. |
+
+Hybrid search needs Qdrant 1.20 or later. The server creates the word index at
+startup; it needs no new vectors. `merge_short_chunks` changes how documents are
+split, so the next index run embeds **every** document again. With a cloud
+profile this sends all document text to the provider. Build a new collection
+instead of changing it on a live one.
 
 Nonlegacy memory bindings require explicit `dedup`, `related`, `mutation`, and
 `viz` thresholds and a calibration `basis`. The migration command suggests them

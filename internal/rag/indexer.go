@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Dzarlax-AI/personal-memory/internal/config"
 	"github.com/Dzarlax-AI/personal-memory/internal/embeddings"
 	"github.com/Dzarlax-AI/personal-memory/internal/qdrant"
 )
@@ -26,6 +27,8 @@ type Indexer struct {
 	embed    embeddings.Embedder
 	docsDir  string
 	maxBytes int
+	// mergeShort joins chunks without meaningful body text to a neighbour.
+	mergeShort bool
 }
 
 const maxIndexerChunkBytes = 1024 * 1024
@@ -43,6 +46,13 @@ func NewIndexer(chunks, folders *qdrant.Client, embed embeddings.Embedder, docsD
 		docsDir:  docsDir,
 		maxBytes: maxBytes,
 	}
+}
+
+// NewConfiguredIndexer applies the document settings of cfg.
+func NewConfiguredIndexer(chunks, folders *qdrant.Client, embed embeddings.Embedder, cfg *config.Config) *Indexer {
+	idx := NewIndexer(chunks, folders, embed, cfg.RAGDocumentsDir, cfg.RAGChunkMaxBytes)
+	idx.mergeShort = cfg.RAGMergeShortChunks
+	return idx
 }
 
 // fileState is the snapshot of every generation Qdrant knows for one file.
@@ -207,11 +217,14 @@ func (idx *Indexer) indexFile(ctx context.Context, path string, existing *fileSt
 	}
 
 	hash := fmt.Sprintf("%x", sha256.Sum256(content))
-	layout := chunkLayout(idx.maxBytes)
+	layout := idx.layout()
 	ext := strings.ToLower(filepath.Ext(path))
 	isMarkdown := ext == ".md" || ext == ".markdown"
 
 	chunks := chunk(string(content), idx.maxBytes, isMarkdown)
+	if idx.mergeShort {
+		chunks = mergeShortChunks(chunks, idx.maxBytes)
+	}
 	total := len(chunks)
 	if total == 0 {
 		if existing == nil || len(existing.allPointIDs()) == 0 {
@@ -537,6 +550,16 @@ func isTextFile(path string) bool {
 func chunkPointID(filePath, generation string, index int) string {
 	h := sha1.Sum([]byte(fmt.Sprintf("%s:%s:%d", filePath, generation, index)))
 	return fmt.Sprintf("%x-%x-%x-%x-%x", h[0:4], h[4:6], h[6:8], h[8:10], h[10:16])
+}
+
+// layout names the chunking rules of this indexer. A different name makes every
+// stored generation outdated, so rule changes always rebuild the documents.
+func (idx *Indexer) layout() string {
+	layout := chunkLayout(idx.maxBytes)
+	if idx.mergeShort {
+		layout += ":merge-short-v1"
+	}
+	return layout
 }
 
 func chunkLayout(maxBytes int) string {

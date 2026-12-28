@@ -30,12 +30,12 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := rag.EnsureIndexes(ctx, qcChunks, qcFolders); err != nil {
+	if err := rag.EnsureIndexes(ctx, qcChunks, qcFolders, cfg); err != nil {
 		slog.Error("failed to init RAG indexes", "error", err)
 		os.Exit(1)
 	}
 
-	indexer := rag.NewIndexer(qcChunks, qcFolders, ec, cfg.RAGDocumentsDir, cfg.RAGChunkMaxBytes)
+	indexer := rag.NewConfiguredIndexer(qcChunks, qcFolders, ec, cfg)
 	if err := indexer.Run(ctx); err != nil {
 		slog.Error("indexer failed", "error", err)
 		os.Exit(1)

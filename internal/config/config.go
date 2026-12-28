@@ -42,6 +42,8 @@ type Config struct {
 	EmbeddingProfiles              *EmbeddingProfiles
 	MemoryCollection               string
 	RAGSearchMode                  string
+	RAGWordStemmer                 string
+	RAGMergeShortChunks            bool
 	EmbedURL                       string
 	EmbedModelID                   string
 	EmbedModelRevision             string

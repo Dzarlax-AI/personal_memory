@@ -86,3 +86,34 @@ func TestMaintenanceCollectionSelectionDoesNotReadCloudKeys(t *testing.T) {
 		t.Fatalf("collection=%s err=%v", name, err)
 	}
 }
+
+func TestRAGHybridBinding(t *testing.T) {
+	for _, test := range []struct {
+		name, rag string
+		ok        bool
+	}{
+		{"hybrid", `"search_mode":"hybrid","word_stemmer":"russian","merge_short_chunks":true`, true},
+		{"hybrid without stemmer", `"search_mode":"hybrid"`, true},
+		{"unknown language", `"search_mode":"hybrid","word_stemmer":"klingon"`, false},
+		{"stemmer without hybrid", `"search_mode":"flat","word_stemmer":"russian"`, false},
+		{"unknown mode", `"search_mode":"blended"`, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "profiles.json")
+			if err := os.WriteFile(path, []byte(strings.Replace(testProfiles, `"search_mode":"flat"`, test.rag, 1)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("EMBED_PROFILES_FILE", path)
+			c := Config{EnableRAG: true}
+			if err := c.loadEmbeddingProfiles(); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.validateEmbeddingBindings(true); (err == nil) != test.ok {
+				t.Fatalf("validation error = %v, want ok %v", err, test.ok)
+			}
+			if test.name == "hybrid" && (c.RAGSearchMode != "hybrid" || c.RAGWordStemmer != "russian" || !c.RAGMergeShortChunks) {
+				t.Fatalf("binding not applied: %+v", c)
+			}
+		})
+	}
+}

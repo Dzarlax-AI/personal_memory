@@ -20,6 +20,17 @@ description: Unreleased context-correctness improvements and upgrade notes.
 - A long series of similar facts with different numbers no longer blocks new
   facts. The duplicate check now looks at up to 1,000 similar facts, not 20.
 
+## Unreleased: hybrid document search
+
+- `search_documents` can combine meaning with exact words. Enable it with
+  `"search_mode": "hybrid"` in the RAG binding of the embedding profiles file.
+  Set `word_stemmer` to match different forms of a word in one language.
+- Copies of the same fragment appear once in hybrid results.
+- `merge_short_chunks` joins bare headings and one-word replies to the next
+  fragment, so they no longer take places in the results. Enabling it embeds
+  every document again.
+- Existing configurations keep their search mode and document index.
+
 ## Unreleased: reliability
 
 - The recall cache now works for its full `CACHE_TTL`. Previously each recall

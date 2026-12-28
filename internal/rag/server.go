@@ -42,6 +42,10 @@ type pointSearcher interface {
 	Search(context.Context, []float32, int, map[string]interface{}, *float64) ([]qdrant.Point, error)
 }
 
+type textSearcher interface {
+	SearchText(ctx context.Context, field, text string, limit int) ([]qdrant.Point, error)
+}
+
 type queryEmbedder interface {
 	Embed(context.Context, string) ([]float32, error)
 }
@@ -53,6 +57,7 @@ type Server struct {
 	embed          embeddings.Embedder
 	searchChunks   pointSearcher
 	searchFolders  pointSearcher
+	searchWords    textSearcher
 	validateChunks generationScroller
 	queryEmbed     queryEmbedder
 	reranker       rerank.Reranker
@@ -82,13 +87,14 @@ func (s *Server) SetBlendedReranker(service rerank.Reranker, candidateCap int) e
 // NewServer builds the RAG MCP server. lifeCtx should be the long-lived
 // server context so background reindex goroutines can be cancelled on shutdown.
 func NewServer(lifeCtx context.Context, chunks, folders *qdrant.Client, embed embeddings.Embedder, cfg *config.Config) *Server {
-	idx := NewIndexer(chunks, folders, embed, cfg.RAGDocumentsDir, cfg.RAGChunkMaxBytes)
+	idx := NewConfiguredIndexer(chunks, folders, embed, cfg)
 	return &Server{
 		chunks:         chunks,
 		folders:        folders,
 		embed:          embed,
 		searchChunks:   chunks,
 		searchFolders:  folders,
+		searchWords:    chunks,
 		validateChunks: chunks,
 		queryEmbed:     embed,
 		cfg:            cfg,
@@ -99,7 +105,7 @@ func NewServer(lifeCtx context.Context, chunks, folders *qdrant.Client, embed em
 
 // EnsureIndexes creates the payload indexes used by RAG. Collection creation
 // and vector-space validation are owned by embeddingidentity before this runs.
-func EnsureIndexes(ctx context.Context, chunks, folders *qdrant.Client) error {
+func EnsureIndexes(ctx context.Context, chunks, folders *qdrant.Client, cfg *config.Config) error {
 	// Payload indexes for fast filtering.
 	for _, field := range []string{"file_path", "folder_path"} {
 		if err := chunks.CreateFieldIndex(ctx, field, "keyword"); err != nil {
@@ -109,25 +115,30 @@ func EnsureIndexes(ctx context.Context, chunks, folders *qdrant.Client) error {
 	if err := folders.CreateFieldIndex(ctx, "folder_path", "keyword"); err != nil {
 		return fmt.Errorf("create folder index: %w", err)
 	}
+	if cfg != nil && cfg.RAGSearchMode == modeHybrid {
+		if err := chunks.CreateTextIndex(ctx, "text", cfg.RAGWordStemmer); err != nil {
+			return fmt.Errorf("create chunk word index: %w", err)
+		}
+	}
 
 	return nil
 }
 
 // EnsureIndexes is the method form, delegating to the package helper.
 func (s *Server) EnsureIndexes(ctx context.Context) error {
-	return EnsureIndexes(ctx, s.chunks, s.folders)
+	return EnsureIndexes(ctx, s.chunks, s.folders, s.cfg)
 }
 
 func (s *Server) RegisterTools(mcpSrv *server.MCPServer) {
 	mcpSrv.AddTool(mcp.NewTool("search_documents",
-		mcp.WithDescription("Search personal documents using semantic similarity. Hierarchical mode (default) finds relevant folders first and falls back to flat search. Flat mode searches all chunks directly."),
+		mcp.WithDescription("Search personal documents. Omit mode to use the mode configured by the operator (hierarchical unless configured otherwise). Hierarchical mode finds relevant folders first and falls back to flat search. Flat mode searches all chunks by meaning. Hybrid mode combines meaning with exact words and must be enabled by the operator."),
 		mcp.WithReadOnlyHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(false),
 		mcp.WithIdempotentHintAnnotation(true),
 		mcp.WithOpenWorldHintAnnotation(false),
 		mcp.WithString("query", mcp.Required(), mcp.Description("Search query")),
 		mcp.WithNumber("limit", mcp.Description("Max results to return (default 5)")),
-		mcp.WithString("mode", mcp.Description("Search mode: 'hierarchical' (default) or 'flat'")),
+		mcp.WithString("mode", mcp.Description("Search mode: 'hierarchical', 'flat' or 'hybrid'. Omit to use the configured mode")),
 	), s.handleSearchDocuments)
 
 	mcpSrv.AddTool(mcp.NewTool("reindex_documents",
@@ -149,15 +160,22 @@ func (s *Server) handleSearchDocuments(ctx context.Context, req mcp.CallToolRequ
 	if _, explicit := args["mode"]; !explicit && s.cfg.RAGSearchMode != "" {
 		mode = s.cfg.RAGSearchMode
 	}
+	if mode == modeHybrid && s.cfg.RAGSearchMode != modeHybrid {
+		return mcp.NewToolResultError("hybrid search is not enabled on this server; omit mode"), nil
+	}
 	vec, err := s.queryEmbed.Embed(ctx, query)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("embed error: %v", err)), nil
 	}
 
 	var points []qdrant.Point
-	if mode == "flat" {
+	var groups []*hybridGroup
+	switch mode {
+	case "flat":
 		points, err = s.flatSearch(ctx, vec, limit)
-	} else {
+	case modeHybrid:
+		groups, err = s.hybridSearch(ctx, query, vec, limit)
+	default:
 		points, err = s.hierarchicalSearch(ctx, vec, limit)
 	}
 	if err != nil {
@@ -165,7 +183,14 @@ func (s *Server) handleSearchDocuments(ctx context.Context, req mcp.CallToolRequ
 	}
 
 	docsDir := s.cfg.RAGDocumentsDir
-	validated, rejected := s.validateSearchCandidates(ctx, points)
+	var validated []qdrant.Point
+	var rejected rejectedCandidates
+	var groupByPoint map[string]*hybridGroup
+	if mode == modeHybrid {
+		validated, groupByPoint, rejected = s.verifyGroups(ctx, groups)
+	} else {
+		validated, rejected = s.validateSearchCandidates(ctx, points)
+	}
 	validated = validated[:min(len(validated), limit)]
 
 	results := make([]map[string]interface{}, 0, len(validated))
@@ -177,6 +202,11 @@ func (s *Server) handleSearchDocuments(ctx context.Context, req mcp.CallToolRequ
 			"file_path":   relPath(docsDir, fp),
 			"heading":     p.Payload["heading"],
 			"chunk_index": p.Payload["chunk_index"],
+		}
+		if group, ok := groupByPoint[p.ID]; ok {
+			// A fragment found only by words has no similarity score.
+			result["score"] = group.similarity
+			result["matched_by"] = group.sources
 		}
 		results = append(results, result)
 	}
@@ -353,8 +383,8 @@ func parseSearchDocumentsArgs(args map[string]any) (query string, limit int, mod
 	mode = "hierarchical"
 	if raw, exists := args["mode"]; exists {
 		m, ok := raw.(string)
-		if !ok || (m != "hierarchical" && m != "flat") {
-			return "", 0, "", "mode must be 'hierarchical' or 'flat'"
+		if !ok || (m != "hierarchical" && m != "flat" && m != modeHybrid) {
+			return "", 0, "", "mode must be 'hierarchical', 'flat' or 'hybrid'"
 		}
 		mode = m
 	}

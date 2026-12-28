@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/Dzarlax-AI/personal-memory/internal/embeddings"
@@ -42,6 +43,20 @@ type RAGEmbeddingBinding struct {
 	FoldersCollection string   `json:"folders_collection"`
 	SearchMode        string   `json:"search_mode"`
 	FolderThreshold   *float64 `json:"folder_threshold,omitempty"`
+	// WordStemmer names the language whose word forms the hybrid word index
+	// merges. Empty keeps exact word forms.
+	WordStemmer string `json:"word_stemmer,omitempty"`
+	// MergeShortChunks joins fragments without meaningful body text (bare
+	// headings, table rules, one-word replies) to their neighbour. It changes
+	// the chunk layout, so the next index run rebuilds every document.
+	MergeShortChunks bool `json:"merge_short_chunks,omitempty"`
+}
+
+// wordStemmers lists the Snowball languages accepted by the Qdrant text index.
+var wordStemmers = []string{
+	"arabic", "armenian", "danish", "dutch", "english", "finnish", "french",
+	"german", "greek", "hungarian", "italian", "norwegian", "portuguese",
+	"romanian", "russian", "spanish", "swedish", "tamil", "turkish",
 }
 
 var collectionNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
@@ -142,6 +157,8 @@ func (c *Config) loadEmbeddingProfiles() error {
 	c.RAGCollectionChunks = p.Bindings.RAG.ChunksCollection
 	c.RAGCollectionFolders = p.Bindings.RAG.FoldersCollection
 	c.RAGSearchMode = p.Bindings.RAG.SearchMode
+	c.RAGWordStemmer = p.Bindings.RAG.WordStemmer
+	c.RAGMergeShortChunks = p.Bindings.RAG.MergeShortChunks
 	if t := p.Bindings.Memory.Thresholds; t != nil {
 		c.DedupThreshold = t.Dedup
 		c.RelatedFactLow = t.Related
@@ -197,8 +214,11 @@ func (c *Config) validateEmbeddingBindings(indexerOnly bool) error {
 		if err := check(b.Profile, b.ChunksCollection, b.FoldersCollection); err != nil {
 			return err
 		}
-		if b.SearchMode != "flat" && b.SearchMode != "hierarchical" {
+		if b.SearchMode != "flat" && b.SearchMode != "hierarchical" && b.SearchMode != "hybrid" {
 			return errors.New("RAG binding requires explicit search_mode")
+		}
+		if b.WordStemmer != "" && (b.SearchMode != "hybrid" || !slices.Contains(wordStemmers, b.WordStemmer)) {
+			return errors.New("RAG word_stemmer requires search_mode hybrid and a supported language")
 		}
 		profile := p.Profiles[b.Profile]
 		if b.SearchMode == "hierarchical" && (profile.Provider != "tei" || profile.InputProfile != embeddings.LegacyRawV1) && b.FolderThreshold == nil {
