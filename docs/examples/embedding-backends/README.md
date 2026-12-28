@@ -19,6 +19,10 @@ After preparing the new collections, change both bindings in one configuration:
 - `bindings.memory.profile=gemma`, `collection=memory_gemma2_v1`.
 - `bindings.rag.profile=gemma`, `chunks_collection=doc_chunks_gemma2_v1`,
   `folders_collection=doc_folders_gemma2_v1`, `search_mode=flat`.
+  With Qdrant 1.20 or later, `search_mode=hybrid` also matches exact words;
+  add `word_stemmer` for the main language of the documents. With
+  `merge_short_chunks=true`, build the document collections with the standalone
+  indexer instead of migrating them: the fragments differ.
 - Add `bindings.memory.thresholds` with explicit numeric `dedup`, `related`,
   `mutation`, `viz`, and a short `basis` describing the checked examples and
   threshold choice. `related < dedup`; values must be in `(0,1]`. `viz` controls

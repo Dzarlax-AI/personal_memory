@@ -121,3 +121,47 @@ func TestSnapshotTimeAndRelationshipFilterAgainstQdrant(t *testing.T) {
 		t.Fatalf("references = %+v", points)
 	}
 }
+
+// TestWordSearchAgainstQdrant pins the BM25 text index contract: identifiers
+// match, word forms merge under a stemmer, and re-creating the index is safe.
+func TestWordSearchAgainstQdrant(t *testing.T) {
+	qdrantURL := os.Getenv("QDRANT_TEST_URL")
+	if qdrantURL == "" {
+		t.Skip("QDRANT_TEST_URL is not configured")
+	}
+	client := NewClient(qdrantURL, fmt.Sprintf("eval_word_search_%d", time.Now().UnixNano()))
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := client.CreateCollection(ctx, 2, nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cleanupCancel()
+		if err := client.DeleteCollection(cleanupCtx, "eval_word_search_"); err != nil {
+			t.Error(err)
+		}
+	})
+	for id, text := range map[string]string{
+		"11111111-1111-4111-8111-111111111111": "Ticket ABC-1234 is open",
+		"22222222-2222-4222-8222-222222222222": "План поездки",
+	} {
+		if err := client.Upsert(ctx, Point{ID: id, Vector: []float32{1, 0}, Payload: map[string]any{"text": text}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := client.CreateTextIndex(ctx, "text", "russian"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for query, want := range map[string]string{"ABC-1234": "11111111-1111-4111-8111-111111111111", "поездка": "22222222-2222-4222-8222-222222222222"} {
+		got, err := client.SearchText(ctx, "text", query, 5)
+		if err != nil || len(got) != 1 || got[0].ID != want || got[0].Score <= 0 {
+			t.Fatalf("%q: got %+v, err %v", query, got, err)
+		}
+	}
+	if got, err := client.SearchText(ctx, "text", "!!!", 5); err != nil || len(got) != 0 {
+		t.Fatalf("query without words: got %+v, err %v", got, err)
+	}
+}

@@ -395,6 +395,22 @@ func (c *Client) Search(ctx context.Context, vector []float32, limit int, filter
 		body["score_threshold"] = *scoreThreshold
 	}
 
+	return c.queryPoints(ctx, url, body)
+}
+
+// SearchText ranks points by BM25 over a payload field that has a text index
+// created by CreateTextIndex. Scores are not comparable with vector similarity.
+func (c *Client) SearchText(ctx context.Context, field, text string, limit int) ([]Point, error) {
+	url := fmt.Sprintf("%s/collections/%s/points/query", c.url, c.collection)
+	return c.queryPoints(ctx, url, map[string]interface{}{
+		"query":        map[string]interface{}{"text": text},
+		"using":        field,
+		"limit":        limit,
+		"with_payload": true,
+	})
+}
+
+func (c *Client) queryPoints(ctx context.Context, url string, body map[string]interface{}) ([]Point, error) {
 	respBody, err := c.postJSON(ctx, url, body)
 	if err != nil {
 		return nil, err
@@ -582,6 +598,20 @@ func (c *Client) DeleteByFilter(ctx context.Context, filter map[string]interface
 }
 
 // CreateFieldIndex creates a payload field index for fast filtering.
+// CreateTextIndex creates a BM25-scored word index on a payload field. An
+// empty stemmer keeps exact word forms. Repeating the same call is a no-op.
+func (c *Client) CreateTextIndex(ctx context.Context, fieldName, stemmer string) error {
+	schema := map[string]interface{}{
+		"type": "text", "tokenizer": "word", "lowercase": true,
+		"scoring": map[string]interface{}{"type": "bm25"},
+	}
+	if stemmer != "" {
+		schema["stemmer"] = map[string]interface{}{"type": "snowball", "language": stemmer}
+	}
+	url := fmt.Sprintf("%s/collections/%s/index", c.url, c.collection)
+	return c.mutate(ctx, http.MethodPut, url, map[string]interface{}{"field_name": fieldName, "field_schema": schema}, true, false)
+}
+
 func (c *Client) CreateFieldIndex(ctx context.Context, fieldName, fieldSchema string) error {
 	url := fmt.Sprintf("%s/collections/%s/index", c.url, c.collection)
 	body := map[string]interface{}{

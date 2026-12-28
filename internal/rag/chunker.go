@@ -1,7 +1,9 @@
 package rag
 
 import (
+	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -131,4 +133,65 @@ func chunkPlain(text string, maxBytes int) []chunkResult {
 		results = append(results, chunkResult{text: piece})
 	}
 	return results
+}
+
+// minChunkBodyRunes is the number of letters and digits outside headings below
+// which a chunk cannot answer a question by itself.
+const minChunkBodyRunes = 20
+
+var (
+	anyHeadingLine = regexp.MustCompile(`(?m)^\s*#{1,6}(\s.*)?$`)
+	htmlComment    = regexp.MustCompile(`(?s)<!--.*?-->`)
+)
+
+// mergeShortChunks joins every chunk without enough body text to the chunk that
+// follows it, or to the previous one at the end of the file. Such chunks (bare
+// headings, table rules, one-word replies) otherwise crowd out real answers.
+// Text is never lost: a short chunk stays separate when no neighbour has room.
+// Chunks without any letter or digit are dropped.
+func mergeShortChunks(chunks []chunkResult, maxBytes int) []chunkResult {
+	const separator = "\n\n"
+	var out []chunkResult
+	var pending *chunkResult
+	for _, current := range chunks {
+		if countWordRunes(current.text) == 0 {
+			continue
+		}
+		if pending != nil {
+			if len(pending.text)+len(separator)+len(current.text) <= maxBytes {
+				current.text = pending.text + separator + current.text
+			} else {
+				out = append(out, *pending)
+			}
+			pending = nil
+		}
+		if chunkBodyRunes(current.text) < minChunkBodyRunes {
+			held := current
+			pending = &held
+			continue
+		}
+		out = append(out, current)
+	}
+	if pending == nil {
+		return out
+	}
+	if last := len(out) - 1; last >= 0 && len(out[last].text)+len(separator)+len(pending.text) <= maxBytes {
+		out[last].text += separator + pending.text
+		return out
+	}
+	return append(out, *pending)
+}
+
+func chunkBodyRunes(text string) int {
+	return countWordRunes(anyHeadingLine.ReplaceAllString(htmlComment.ReplaceAllString(text, ""), ""))
+}
+
+func countWordRunes(text string) int {
+	count := 0
+	for _, r := range text {
+		if unicode.IsLetter(r) || unicode.IsNumber(r) {
+			count++
+		}
+	}
+	return count
 }
