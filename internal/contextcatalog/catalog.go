@@ -21,9 +21,10 @@ const (
 	MaxDescriptionLen    = 4 * 1024
 	MaxSummaryBytes      = 2 * 1024
 	MaxRegistrationBytes = 8 * 1024
-	// MaxSnapshotBytes leaves room for every entry at the registration limit, so
+	// MaxSnapshotBytes leaves room for every entry at the registration limit plus
+	// the identity and list fields that a stored entry adds, so
 	// a full catalog is reported as an entry limit, not as an oversized file.
-	MaxSnapshotBytes = MaxEntries * MaxRegistrationBytes
+	MaxSnapshotBytes = MaxEntries * (MaxRegistrationBytes + 4*1024)
 	MaxEvidenceBytes = 4 * 1024
 	MaxEvidenceItems = 4
 )

@@ -62,9 +62,12 @@ type Finding struct {
 	Protected               bool             `json:"protected"`
 	EligibleForQuarantine   bool             `json:"eligible_for_quarantine"`
 	Fingerprint             string           `json:"fingerprint"`
-	// MissingRelations lists related fact IDs that do not exist. It is filled
-	// only by a scan of the whole collection.
-	MissingRelations []string `json:"missing_relations,omitempty"`
+	// MissingRelations lists related fact IDs that do not exist, and
+	// RelationsUnchecked marks relationships that malformed lifecycle metadata
+	// made unreadable. A whole-collection scan fills them. They stay out of the
+	// manifest, so its format, size, and batch identity do not depend on them.
+	MissingRelations   []string `json:"-"`
+	RelationsUnchecked bool     `json:"-"`
 }
 
 type Manifest struct {
@@ -133,14 +136,22 @@ func Analyze(ctx context.Context, scanner Scanner, options Options) (Manifest, e
 	return manifest, nil
 }
 
-// DanglingLinks counts relationships that point at facts which do not exist.
-// The second result is false when a namespace filter made the check impossible.
-func (m Manifest) DanglingLinks() (int, bool) {
-	links := 0
+// RelationReport summarizes relationships to facts that do not exist.
+type RelationReport struct {
+	Checked        bool // false when a namespace filter made the check impossible
+	Dangling       int
+	UncheckedFacts int // facts whose relationships could not be read
+}
+
+func (m Manifest) Relations() RelationReport {
+	report := RelationReport{Checked: m.Namespace == ""}
 	for _, finding := range m.Findings {
-		links += len(finding.MissingRelations)
+		report.Dangling += len(finding.MissingRelations)
+		if finding.RelationsUnchecked {
+			report.UncheckedFacts++
+		}
 	}
-	return links, m.Namespace == ""
+	return report
 }
 
 func classify(point qdrant.ScrollPoint, ids map[string]struct{}, checkOrphans, duplicate bool, options Options) Finding {
@@ -211,6 +222,9 @@ func classify(point qdrant.ScrollPoint, ids map[string]struct{}, checkOrphans, d
 				f.MissingRelations = append(f.MissingRelations, related)
 			}
 		}
+	}
+	if checkOrphans && !life.Valid {
+		f.RelationsUnchecked = payload["supersedes"] != nil || payload["superseded_by"] != nil
 	}
 	if malformed {
 		f.Classes = append(f.Classes, ClassMalformedMetadata)

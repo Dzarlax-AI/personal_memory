@@ -15,9 +15,12 @@ description: Unreleased context-correctness improvements and upgrade notes.
 - `recall_facts` answers even when recall counters cannot be updated. The server
   logs a warning.
 - OAuth tokens with an unknown key ID cause at most one key download in 30 seconds.
+  A failed download can be retried after 5 seconds.
 - `cmd/maintenance analyze` reports relationships to facts that do not exist.
-- The project catalog holds 128 projects instead of 32, and up to 1 MiB instead of
-  64 KiB. An earlier server version cannot read a catalog above its own limits.
+- The project catalog holds 128 projects instead of 32, and up to 1.5 MiB instead
+  of 64 KiB. Back up the whole catalog directory before upgrading. An earlier server
+  version cannot use a catalog whose current or previous generations exceed its
+  limits, so to downgrade, restore that backup instead of publishing a smaller catalog.
 - Client integration bundle 0.4.0 drops the instructions for the removed
   `get_write_recommendation` tool.
 

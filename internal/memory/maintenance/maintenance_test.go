@@ -87,7 +87,9 @@ func TestAnalyzeReportsDanglingLinksByID(t *testing.T) {
 		fact("1", "current", "supersedes", "2", "98"),
 		fact("2", "superseded", "superseded_by", "1", "99"),
 		fact("3", "current", "supersedes", "2"),
+		fact("4", "historical", "supersedes", "97"),
 	}
+	points[3].Payload["canonical"] = true // invalid for a historical fact
 	options := Options{
 		Collection: "memory", ReferenceTime: time.Date(2026, 8, 14, 0, 0, 0, 0, time.UTC),
 		SupersededRetention: 30 * 24 * time.Hour, StaleAfter: 90 * 24 * time.Hour, LowRecallThreshold: 1,
@@ -100,18 +102,21 @@ func TestAnalyzeReportsDanglingLinksByID(t *testing.T) {
 	for _, finding := range manifest.Findings {
 		missing[finding.PointID] = finding.MissingRelations
 	}
-	if want := map[string][]string{"1": {"98"}, "2": {"99"}}; !reflect.DeepEqual(missing, want) {
+	if want := map[string][]string{"1": {"98"}, "2": {"99"}, "4": nil}; !reflect.DeepEqual(missing, want) {
 		t.Fatalf("missing relations = %v, want %v", missing, want)
 	}
-	if links, checked := manifest.DanglingLinks(); links != 2 || !checked {
-		t.Fatalf("dangling links = %d, checked = %v", links, checked)
+	if got, want := manifest.Relations(), (RelationReport{Checked: true, Dangling: 2, UncheckedFacts: 1}); got != want {
+		t.Fatalf("relations = %+v, want %+v", got, want)
+	}
+	if encoded, _ := json.Marshal(manifest); strings.Contains(string(encoded), `"98"`) {
+		t.Fatal("relationship report changed the manifest")
 	}
 	options.Namespace = "projects"
 	if manifest, err = Analyze(context.Background(), fakeScanner{points: points}, options); err != nil {
 		t.Fatal(err)
 	}
-	if links, checked := manifest.DanglingLinks(); links != 0 || checked {
-		t.Fatalf("namespace-scoped scan reported %d links, checked = %v", links, checked)
+	if got := manifest.Relations(); got != (RelationReport{}) {
+		t.Fatalf("namespace-scoped scan reported relations %+v", got)
 	}
 }
 
