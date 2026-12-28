@@ -309,6 +309,7 @@ func (s *Server) RegisterTools(srv *server.MCPServer) {
 		mcp.WithString("facts", mcp.Description("JSON array of fact objects"), mcp.Required()),
 	), s.importFacts)
 
+	srv.AddTool(reviewMemoryTool(), s.reviewMemory)
 	srv.AddTool(mcp.NewTool("find_related",
 		mcp.WithDescription("Find lifecycle-ranked related candidates by cosine similarity. Blocking duplicate candidates are excluded, while valid superseded candidates remain inspectable at any qualifying score."),
 		mcp.WithOutputSchema[FindRelatedResult](),

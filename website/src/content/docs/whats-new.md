@@ -20,6 +20,12 @@ description: Unreleased context-correctness improvements and upgrade notes.
 - A long series of similar facts with different numbers no longer blocks new
   facts. The duplicate check now looks at up to 1,000 similar facts, not 20.
 
+## Unreleased: memory review
+
+- The new read-only `review_memory` tool lists similar, expired, long unused, and
+  ungrouped facts. Ask your assistant to check your memory; it proposes changes
+  and applies the ones you confirm. No AI model runs on the server.
+
 ## Unreleased: hybrid document search
 
 - `search_documents` can combine meaning with exact words. Enable it with
