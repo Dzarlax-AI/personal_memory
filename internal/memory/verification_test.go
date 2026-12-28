@@ -239,3 +239,30 @@ func TestVerifyFactRechecksUnderLock(t *testing.T) {
 		})
 	}
 }
+
+func TestNeedsVerificationCoversOnlyActiveCurrentFacts(t *testing.T) {
+	s := &Server{verifyAfterDays: map[string]int{"work": 90}}
+	payload := func(extra map[string]interface{}) map[string]interface{} {
+		result := map[string]interface{}{"text": "fact", "namespace": "work", "created_at": "2020-01-01T00:00:00Z"}
+		for key, value := range extra {
+			result[key] = value
+		}
+		return result
+	}
+	for name, test := range map[string]struct {
+		extra map[string]interface{}
+		want  bool
+	}{
+		"legacy current": {nil, true},
+		"current":        {map[string]interface{}{"lifecycle_state": "current"}, true},
+		"historical":     {map[string]interface{}{"lifecycle_state": "historical"}, false},
+		"malformed":      {map[string]interface{}{"lifecycle_state": 7}, false},
+		"quarantined":    {map[string]interface{}{"maintenance_status": "quarantined"}, false},
+		"permanent":      {map[string]interface{}{"permanent": true}, false},
+		"untracked":      {map[string]interface{}{"namespace": "personal"}, false},
+	} {
+		if _, got := s.NeedsVerification("1", payload(test.extra)); got != test.want {
+			t.Errorf("%s: due = %t, want %t", name, got, test.want)
+		}
+	}
+}

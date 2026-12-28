@@ -219,7 +219,7 @@ func main() {
 	// Viz dashboard (optional). Cloudflare Access can add a browser-specific
 	// signed assertion; the application always retains the proxy-secret factor.
 	if cfg.EnableViz {
-		vizHandler := viz.NewHandler(qc, cfg.VizSimilarityThreshold).WithFactMutator(memSrv.MutateFact)
+		vizHandler := viz.NewHandler(qc, cfg.VizSimilarityThreshold).WithFactMutator(memSrv.MutateFact).WithVerificationCheck(memSrv.NeedsVerification)
 		if cfg.EmbeddingProfiles != nil {
 			vizHandler = vizHandler.WithDuplicateThreshold(cfg.VizSimilarityThreshold)
 		}

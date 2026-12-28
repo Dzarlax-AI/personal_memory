@@ -9,6 +9,7 @@
     <div class="filter-field"><label for="memory-ns-filter">Namespace</label><select id="memory-ns-filter"><option value="">All</option></select></div>
     <div class="filter-field"><label for="memory-tag-filter">Tag</label><input id="memory-tag-filter" type="search" list="memory-tag-options" placeholder="All tags" autocomplete="off"></div><datalist id="memory-tag-options"></datalist>
     <div class="filter-field"><label for="memory-lifecycle-filter">Lifecycle</label><select id="memory-lifecycle-filter"><option value="current">Current</option><option value="historical">Historical</option><option value="superseded">Superseded</option><option value="disputed">Disputed</option><option value="invalid">Invalid metadata</option><option value="">All</option></select></div>
+    <div class="filter-field" id="memory-verification-field" hidden><label for="memory-verification-filter">Verification</label><select id="memory-verification-filter"><option value="">All</option><option value="due" id="memory-verification-due">Needs verification</option></select></div>
     <button id="memory-reset" class="toolbar-btn" type="button">Reset</button>
   </div>
   <div id="memory-list" class="memory-list" aria-live="polite"></div>

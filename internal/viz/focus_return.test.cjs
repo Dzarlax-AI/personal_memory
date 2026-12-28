@@ -107,7 +107,8 @@ test('timeline accessible list paginates at 50 events', () => {
   assert.equal(more.hidden, true);
 });
 
-test('saved tag edits refresh Memory rows, active tag filtering, and suggestions', () => {
+// Runs the Memory list code against stub elements, starting from the given facts.
+function memoryListContext(nodes) {
   const workspaceSource = fs.readFileSync(path.join(__dirname, 'static/assets/js/workspace.ts'), 'utf8');
   const sharedSource = fs.readFileSync(path.join(__dirname, 'static/assets/js/shared.js'), 'utf8');
   const elements = new Map();
@@ -116,21 +117,25 @@ test('saved tag edits refresh Memory rows, active tag filtering, and suggestions
     textContent: '', hidden: false,
     replaceChildren() { this.children = []; this.innerHTML = ''; },
     appendChild(child) { this.children.push(child); }, addEventListener() {} });
-  for (const id of ['memory-text-filter', 'memory-ns-filter', 'memory-tag-filter', 'memory-tag-options', 'memory-lifecycle-filter', 'memory-list', 'memory-summary', 'memory-more']) elements.set(id, element());
+  for (const id of ['memory-text-filter', 'memory-ns-filter', 'memory-tag-filter', 'memory-tag-options', 'memory-lifecycle-filter', 'memory-verification-filter', 'memory-verification-field', 'memory-verification-due', 'memory-list', 'memory-summary', 'memory-more']) elements.set(id, element());
   elements.get('memory-lifecycle-filter').value = 'current';
   const context = {
     memoryShown: 50,
-    factsData: { nodes: [{ id: 'edited', text: 'Edited fact', namespace: 'projects', tags: ['old'], primary_tag: 'old', created_at: '2026-10-24' }] },
     graphDataCache: null,
     duplicatesData: [{ a: { id: 'edited', tags: ['old'], primary_tag: 'old' }, b: { id: 'untouched', tags: ['keep'] } }],
     duplicatesLoaded: false,
     renderForgotten() {}, renderTreemap() {}, showDetail() {},
     document: { getElementById: id => elements.get(id), createElement: element },
   };
-  const source = sharedSource + ['memoryFilters', 'populateMemoryFilters', 'renderMemory', 'filteredMemoryFacts', 'renderMemoryList'].map(name => functionSource(workspaceSource, name)).join('\n') + functionSource(graphSource, 'syncCachedFactTags');
+  const source = sharedSource + ['memoryFilters', 'populateMemoryFilters', 'updateVerificationFilter', 'compareMemoryFacts', 'renderMemory', 'filteredMemoryFacts', 'renderMemoryList'].map(name => functionSource(workspaceSource, name)).join('\n') + functionSource(graphSource, 'syncCachedFactTags');
   vm.createContext(context);
-  context.initialNodes = context.factsData.nodes;
+  context.initialNodes = nodes;
   vm.runInContext(source + '\nfactsData = { nodes: initialNodes }; renderMemory(factsData.nodes);', context);
+  return { context, elements };
+}
+
+test('saved tag edits refresh Memory rows, active tag filtering, and suggestions', () => {
+  const { context, elements } = memoryListContext([{ id: 'edited', text: 'Edited fact', namespace: 'projects', tags: ['old'], primary_tag: 'old', created_at: '2026-10-24' }]);
   assert.match(elements.get('memory-list').children[0].innerHTML, /old/);
   vm.runInContext("syncCachedFactTags('edited', ['new'], 'new');", context);
   assert.match(elements.get('memory-list').children[0].innerHTML, /new/);
@@ -145,4 +150,24 @@ test('saved tag edits refresh Memory rows, active tag filtering, and suggestions
   assert.equal(elements.get('memory-list').children.length, 0);
   assert.match(elements.get('memory-list').innerHTML, /No facts match/);
   assert.deepEqual(elements.get('memory-tag-options').children.map(option => option.value), ['other']);
+});
+
+test('verification filter lists due facts by recall count and hides when nothing is due', () => {
+  const fact = (id, recalls, days) => ({ id, text: id, namespace: 'work', tags: [], created_at: '2026-01-01', recall_count: recalls,
+    ...(days ? { needs_verification: true, days_since_confirmed: days } : {}) });
+  const { context, elements } = memoryListContext([fact('fresh', 99), fact('rare', 1, 200), fact('older', 7, 150), fact('popular', 7, 120)]);
+  const shown = () => elements.get('memory-list').children.map(row => row.dataset.factId);
+  assert.equal(shown().length, 4);
+  assert.equal(elements.get('memory-verification-field').hidden, false);
+  assert.equal(elements.get('memory-verification-due').textContent, 'Needs verification (3)');
+
+  elements.get('memory-verification-filter').value = 'due';
+  vm.runInContext('renderMemoryList();', context);
+  assert.deepEqual(shown(), ['older', 'popular', 'rare']);
+  assert.match(elements.get('memory-list').children[0].innerHTML, /Last confirmed 150 days ago/);
+
+  vm.runInContext('factsData.nodes = factsData.nodes.slice(0, 1); renderMemory(factsData.nodes);', context);
+  assert.equal(elements.get('memory-verification-field').hidden, true);
+  assert.equal(elements.get('memory-verification-filter').value, '');
+  assert.deepEqual(shown(), ['fresh']);
 });

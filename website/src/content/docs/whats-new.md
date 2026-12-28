@@ -12,6 +12,7 @@ description: Unreleased context-correctness improvements and upgrade notes.
   `days_since_confirmed`. The mark does not change their order or visibility.
   Permanent facts are never marked.
 - `review_memory` lists the same facts with `kind="unverified"`.
+- The Viz memory list shows the mark and can filter by it, most recalled first.
 - The new `verify_fact` tool records that a fact is still true. It changes only
   `verified_at`.
 

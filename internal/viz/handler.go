@@ -112,6 +112,7 @@ type Handler struct {
 	defaultMaxEdges    int
 	historyTimeout     time.Duration
 	mutateFact         FactMutator
+	needsVerification  VerificationCheck
 
 	docChunks *qdrant.Client
 	docsDir   string
@@ -139,6 +140,10 @@ type documentsRefresh struct {
 // invalidates its recall cache afterwards.
 type FactMutator func(namespace string, mutate func() error) error
 
+// VerificationCheck returns the days since a fact was last changed or verified,
+// and whether it is due for verification.
+type VerificationCheck func(pointID string, payload map[string]interface{}) (int, bool)
+
 func NewHandler(qc *qdrant.Client, defaultThreshold float64) *Handler {
 	h := &Handler{
 		qdrant:             qc,
@@ -161,6 +166,22 @@ func NewHandler(qc *qdrant.Client, defaultThreshold float64) *Handler {
 func (h *Handler) WithFactMutator(mutator FactMutator) *Handler {
 	h.mutateFact = mutator
 	return h
+}
+
+// WithVerificationCheck marks facts due for verification in the fact list and in
+// fact details. Without it no fact is marked.
+func (h *Handler) WithVerificationCheck(check VerificationCheck) *Handler {
+	h.needsVerification = check
+	return h
+}
+
+func (h *Handler) markVerification(fact *factSummary, payload map[string]interface{}) {
+	if h.needsVerification == nil {
+		return
+	}
+	if days, overdue := h.needsVerification(fact.ID, payload); overdue {
+		fact.NeedsVerification, fact.DaysSinceConfirmed = true, days
+	}
 }
 
 // WithDocumentRAG enables the Documents tab backed by the given chunks
@@ -257,7 +278,9 @@ func (h *Handler) apiFacts(w http.ResponseWriter, r *http.Request) {
 		if status == maintenance.Quarantined {
 			nodes = append(nodes, pointToQuarantinedSummary(p))
 		} else {
-			nodes = append(nodes, pointToSummary(p))
+			fact := pointToSummary(p)
+			h.markVerification(&fact, p.Payload)
+			nodes = append(nodes, fact)
 		}
 	}
 
@@ -299,7 +322,9 @@ func (h *Handler) apiFactDetail(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "fact not found", http.StatusNotFound)
 		return
 	}
-	writeJSON(w, pointToDetail(point))
+	detail := pointToDetail(point)
+	h.markVerification(&detail.factSummary, point.Payload)
+	writeJSON(w, detail)
 }
 
 func (h *Handler) apiGraph(w http.ResponseWriter, r *http.Request) {
@@ -649,6 +674,10 @@ type factSummary struct {
 	Permanent   bool            `json:"permanent"`
 	RecallCount int             `json:"recall_count"`
 	Lifecycle   lifecycleDTO    `json:"lifecycle"`
+
+	// Set only for facts due for verification.
+	NeedsVerification  bool `json:"needs_verification,omitempty"`
+	DaysSinceConfirmed int  `json:"days_since_confirmed,omitempty"`
 }
 
 // quarantinedFactSummary is intentionally list-only. It exposes only the
