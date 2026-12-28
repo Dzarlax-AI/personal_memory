@@ -3,6 +3,24 @@ title: What's new
 description: Unreleased context-correctness improvements and upgrade notes.
 ---
 
+## Unreleased: fact integrity
+
+- `update_fact` accepts `valid_until`: a date sets the expiry, an empty string
+  removes it, and omitting it keeps the current one. Previously it was ignored.
+- `store_fact`, `update_fact`, and `import_facts` reject a `permanent` value that is
+  not a boolean. Previously a string such as `"true"` was stored as is or read as
+  false.
+- `recall_facts` and `list_facts` declare their `tags` filter, and spaces around the
+  commas no longer prevent a match.
+- `recall_facts` answers even when recall counters cannot be updated. The server
+  logs a warning.
+- OAuth tokens with an unknown key ID cause at most one key download in 30 seconds.
+- `cmd/maintenance analyze` reports relationships to facts that do not exist.
+- The project catalog holds 128 projects instead of 32, and up to 1 MiB instead of
+  64 KiB. An earlier server version cannot read a catalog above its own limits.
+- Client integration bundle 0.4.0 drops the instructions for the removed
+  `get_write_recommendation` tool.
+
 ## Unreleased: recall ranking
 
 - `recall_facts` prefers a canonical fact over ordinary facts only when its

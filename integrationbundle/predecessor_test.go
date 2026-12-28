@@ -12,38 +12,36 @@ import (
 	"github.com/Dzarlax-AI/personal-memory/internal/conformance"
 )
 
-func TestWriteRecommendationSyntheticReadCases(t *testing.T) {
-	ref := "0123456789abcdef0123456789abcdef"
-	cases := []struct {
-		name string
-		in   WriteRecommendationReadRequest
-		want bool
-	}{
-		{"successful eligible store", WriteRecommendationReadRequest{true, true, ref, 0, ""}, true},
-		{"tool absent", WriteRecommendationReadRequest{true, false, ref, 0, ""}, false},
-		{"write failed", WriteRecommendationReadRequest{false, true, ref, 0, ""}, false},
-		{"missing reference", WriteRecommendationReadRequest{true, true, "", 0, ""}, false},
-		{"malformed reference", WriteRecommendationReadRequest{true, true, "../private", 0, ""}, false},
-		{"uppercase reference", WriteRecommendationReadRequest{true, true, strings.ToUpper(ref), 0, ""}, false},
-		{"one delayed pending read", WriteRecommendationReadRequest{true, true, ref, 1, "pending"}, true},
-		{"unsuccessful store never qualifies", WriteRecommendationReadRequest{false, true, ref, 1, "pending"}, false},
-		{"stop after second pending read", WriteRecommendationReadRequest{true, true, ref, 2, "pending"}, false},
-		{"terminal result is not reread", WriteRecommendationReadRequest{true, true, ref, 1, "decided"}, false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := ShouldReadWriteRecommendation(tc.in); got != tc.want {
-				t.Fatalf("ShouldReadWriteRecommendation = %t, want %t", got, tc.want)
+// shippedInventorySHA256 was recorded from the released bundles, so a change to
+// shared rendering code cannot silently alter what a predecessor is.
+var shippedInventorySHA256 = map[string]string{
+	predecessorV02: "8070de979d85b0c0efb513a6fe7d764b346868448ffba3d335f61fd597e03ff2",
+	predecessorV03: "c215bbd9a25cd385253915c6d2ce367f929e3f1af3b1584a29cd898b87227507",
+}
+
+func forEachPredecessor(t *testing.T, test func(*testing.T, string, *Bundle)) {
+	t.Helper()
+	for version := range shippedInventorySHA256 {
+		t.Run(version, func(t *testing.T) {
+			legacy, err := loadPinnedPredecessor(version)
+			if err != nil {
+				t.Fatal(err)
 			}
+			test(t, version, legacy)
 		})
 	}
 }
 
-func TestPinnedV02RenderedInventoryAcrossConfigurations(t *testing.T) {
-	legacy, err := loadPinnedPredecessorV02()
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestPinnedPredecessorRenderedInventoryAcrossConfigurations(t *testing.T) {
+	forEachPredecessor(t, func(t *testing.T, version string, legacy *Bundle) {
+		if got := renderedInventorySHA256(t, legacy); got != shippedInventorySHA256[version] {
+			t.Fatalf("rendered inventory checksum = %s, want %s", got, shippedInventorySHA256[version])
+		}
+	})
+}
+
+func renderedInventorySHA256(t *testing.T, legacy *Bundle) string {
+	t.Helper()
 	type ownedEntry struct {
 		Path          string       `json:"path"`
 		Kind          artifactKind `json:"kind"`
@@ -96,18 +94,14 @@ func TestPinnedV02RenderedInventoryAcrossConfigurations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := fmt.Sprintf("%x", sha256.Sum256(encoded))
-	const want = "8070de979d85b0c0efb513a6fe7d764b346868448ffba3d335f61fd597e03ff2"
-	if got != want {
-		t.Fatalf("0.2.0 rendered inventory checksum = %s, want %s", got, want)
-	}
+	return fmt.Sprintf("%x", sha256.Sum256(encoded))
 }
 
 func TestCompatiblePredecessorRequiresExactRenderedOwnedAndOverrideInventory(t *testing.T) {
-	legacy, err := loadPinnedPredecessorV02()
-	if err != nil {
-		t.Fatal(err)
-	}
+	forEachPredecessor(t, testPredecessorRequiresExactInventory)
+}
+
+func testPredecessorRequiresExactInventory(t *testing.T, _ string, legacy *Bundle) {
 	config := CapabilityConfig{Memory: CapabilityDisabled, Documents: CapabilityDisabled, Todoist: CapabilityDisabled}
 	sets, err := legacy.renderUnchecked(config)
 	if err != nil {
@@ -142,7 +136,7 @@ func TestCompatiblePredecessorRequiresExactRenderedOwnedAndOverrideInventory(t *
 	if err := compatibleState(tampered, conformance.ClientCodex); err == nil {
 		t.Fatal("recomputed state digest allowed noncanonical predecessor override")
 	}
-	for _, version := range []string{"0.1.0", "0.4.0"} {
+	for _, version := range []string{"0.1.0", "0.5.0"} {
 		tampered = state
 		tampered.BundleVersion = version
 		tampered.DigestSHA256 = stateDigest(tampered)
@@ -152,51 +146,29 @@ func TestCompatiblePredecessorRequiresExactRenderedOwnedAndOverrideInventory(t *
 	}
 }
 
-func TestWriteRecommendationWorkflowRenderedAndMachineReadable(t *testing.T) {
+func TestCurrentBundleDropsRemovedRecommendationTool(t *testing.T) {
 	b := loadTestBundle(t)
-	workflows := b.Manifest().OptionalWorkflows
-	if len(workflows) != 2 {
-		t.Fatalf("optional workflows = %d, want project registration and write recommendation", len(workflows))
+	if workflows := b.Manifest().OptionalWorkflows; len(workflows) != 1 || workflows[0].ID != "project_registration" {
+		t.Fatalf("optional workflows = %+v", workflows)
 	}
-	w := workflows[1]
-	if w.ID != "write_recommendation" || w.Tool != "get_write_recommendation" || w.Capability != "get_write_recommendation" || w.ReadLimit != 1 || w.PendingReadLimit != 1 || w.ApplyBehavior != "never_apply_suggested_or_related_tags_automatically" || w.ConsentBehavior != "never_add_allow_ai_processing_or_infer_consent" {
-		t.Fatalf("write recommendation contract = %+v", w)
-	}
-	for _, status := range []string{"pending", "decided", "abstained", "failed", "outdated", "not_found", "unavailable"} {
-		if !containsString(w.Statuses, status) {
-			t.Errorf("status %q missing from contract", status)
-		}
-	}
-	sets, err := b.Render(CapabilityConfig{Memory: CapabilityAvailable, Documents: CapabilityAvailable, Todoist: CapabilityDisabled})
+	sets, err := b.Render(CapabilityConfig{Memory: CapabilityAvailable, Documents: CapabilityAvailable, Todoist: CapabilityAvailable})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for client, paths := range canonicalInstructionPaths {
-		for _, path := range paths {
-			content := artifactContent(t, sets, client, path)
-			for _, required := range []string{"Discover the exact get_write_recommendation tool", "ai.operation_ref", "ai_operation_ref", "at most one delayed read", "Never retry inference automatically", "applied=false", "Do not apply suggested or related tags automatically", "Explicit client tags and primary tags remain authoritative", "or add allow_ai_processing"} {
-				if !strings.Contains(content, required) {
-					t.Errorf("%s/%s missing workflow rule %q", client, path, required)
-				}
+	for _, set := range sets {
+		for _, artifact := range set.Artifacts {
+			if strings.Contains(string(artifact.Content), "write_recommendation") || strings.Contains(string(artifact.Content), "operation_ref") {
+				t.Errorf("%s still describes the removed tool", artifact.Path)
 			}
 		}
 	}
-	var genericTools struct {
-		Workflows []ClientWorkflow `json:"optional_workflows"`
-	}
-	if err := json.Unmarshal([]byte(artifactContent(t, sets, conformance.ClientGenericMCP, "generic-mcp/tool-mapping.json")), &genericTools); err != nil {
-		t.Fatal(err)
-	}
-	if len(genericTools.Workflows) != 2 || genericTools.Workflows[1].Tool != "get_write_recommendation" {
-		t.Fatalf("generic machine-readable workflow missing recommendation: %+v", genericTools.Workflows)
-	}
 }
 
-func TestPinnedV02UpgradeRollbackRestoresExactPredecessor(t *testing.T) {
-	legacy, err := loadPinnedPredecessorV02()
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestPinnedPredecessorUpgradeRollbackRestoresExactPredecessor(t *testing.T) {
+	forEachPredecessor(t, testPredecessorUpgradeRollback)
+}
+
+func testPredecessorUpgradeRollback(t *testing.T, version string, legacy *Bundle) {
 	current := loadTestBundle(t)
 	config := CapabilityConfig{Memory: CapabilityUnavailable, Documents: CapabilityUnavailable, Todoist: CapabilityDisabled}
 	oldSets, err := legacy.renderUnchecked(config)
@@ -257,7 +229,7 @@ func TestPinnedV02UpgradeRollbackRestoresExactPredecessor(t *testing.T) {
 			}
 			defer r.Close()
 			restored, exists, err := readState(r, oldSet.ClientID)
-			if err != nil || !exists || restored.BundleVersion != predecessorBundleVersion {
+			if err != nil || !exists || restored.BundleVersion != version {
 				t.Fatalf("old state not restored: %v", err)
 			}
 			if err := compatibleState(restored, oldSet.ClientID); err != nil {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -72,6 +73,45 @@ func TestNamespaceScopedAnalyzeDoesNotInventCrossNamespaceOrphans(t *testing.T) 
 	}
 	if len(manifest.Findings) != 0 {
 		t.Fatalf("findings = %#v", manifest.Findings)
+	}
+}
+
+func TestAnalyzeReportsDanglingLinksByID(t *testing.T) {
+	fact := func(id, state, field string, related ...interface{}) qdrant.ScrollPoint {
+		return qdrant.ScrollPoint{ID: id, Payload: map[string]interface{}{
+			"text": "private text " + id, "namespace": "projects", "lifecycle_state": state, field: related,
+			"lifecycle_transitioned_at": "2026-08-13T00:00:00Z",
+		}}
+	}
+	points := []qdrant.ScrollPoint{
+		fact("1", "current", "supersedes", "2", "98"),
+		fact("2", "superseded", "superseded_by", "1", "99"),
+		fact("3", "current", "supersedes", "2"),
+	}
+	options := Options{
+		Collection: "memory", ReferenceTime: time.Date(2026, 8, 14, 0, 0, 0, 0, time.UTC),
+		SupersededRetention: 30 * 24 * time.Hour, StaleAfter: 90 * 24 * time.Hour, LowRecallThreshold: 1,
+	}
+	manifest, err := Analyze(context.Background(), fakeScanner{points: points}, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing := map[string][]string{}
+	for _, finding := range manifest.Findings {
+		missing[finding.PointID] = finding.MissingRelations
+	}
+	if want := map[string][]string{"1": {"98"}, "2": {"99"}}; !reflect.DeepEqual(missing, want) {
+		t.Fatalf("missing relations = %v, want %v", missing, want)
+	}
+	if links, checked := manifest.DanglingLinks(); links != 2 || !checked {
+		t.Fatalf("dangling links = %d, checked = %v", links, checked)
+	}
+	options.Namespace = "projects"
+	if manifest, err = Analyze(context.Background(), fakeScanner{points: points}, options); err != nil {
+		t.Fatal(err)
+	}
+	if links, checked := manifest.DanglingLinks(); links != 0 || checked {
+		t.Fatalf("namespace-scoped scan reported %d links, checked = %v", links, checked)
 	}
 }
 

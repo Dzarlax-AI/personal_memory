@@ -62,6 +62,9 @@ type Finding struct {
 	Protected               bool             `json:"protected"`
 	EligibleForQuarantine   bool             `json:"eligible_for_quarantine"`
 	Fingerprint             string           `json:"fingerprint"`
+	// MissingRelations lists related fact IDs that do not exist. It is filled
+	// only by a scan of the whole collection.
+	MissingRelations []string `json:"missing_relations,omitempty"`
 }
 
 type Manifest struct {
@@ -130,6 +133,16 @@ func Analyze(ctx context.Context, scanner Scanner, options Options) (Manifest, e
 	return manifest, nil
 }
 
+// DanglingLinks counts relationships that point at facts which do not exist.
+// The second result is false when a namespace filter made the check impossible.
+func (m Manifest) DanglingLinks() (int, bool) {
+	links := 0
+	for _, finding := range m.Findings {
+		links += len(finding.MissingRelations)
+	}
+	return links, m.Namespace == ""
+}
+
 func classify(point qdrant.ScrollPoint, ids map[string]struct{}, checkOrphans, duplicate bool, options Options) Finding {
 	payload := point.Payload
 	view := Parse(payload)
@@ -195,6 +208,7 @@ func classify(point qdrant.ScrollPoint, ids map[string]struct{}, checkOrphans, d
 		for _, related := range append(append([]string{}, life.Supersedes...), life.SupersededBy...) {
 			if _, ok := ids[related]; !ok {
 				malformed = true
+				f.MissingRelations = append(f.MissingRelations, related)
 			}
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"net/http"
 	"strings"
@@ -14,6 +15,16 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+)
+
+const (
+	// A token with an unknown key ID may trigger a key download at most once per
+	// cooldown, so foreign tokens cannot turn into requests to the issuer.
+	jwksRefreshCooldown = 30 * time.Second
+	// A failed download is retried sooner, to recover quickly from a short outage.
+	jwksRetryCooldown = 5 * time.Second
+	jwksFetchTimeout  = 4 * time.Second
+	maxJWKSBytes      = 1 << 20
 )
 
 type Claims struct {
@@ -85,11 +96,14 @@ type JWTVerifier struct {
 	jwksURL  string
 	scopes   []string
 	client   *http.Client
-
-	mu       sync.Mutex
-	keys     map[string]any
-	fetched  time.Time
+	now      func() time.Time
 	cacheTTL time.Duration
+
+	mu          sync.Mutex
+	keys        map[string]any
+	fetched     time.Time
+	lastRefresh time.Time
+	refreshErr  error
 }
 
 type jwtClaims struct {
@@ -120,6 +134,7 @@ func NewJWTVerifier(cfg JWTVerifierConfig) (*JWTVerifier, error) {
 		jwksURL:  cfg.JWKSURL,
 		scopes:   cfg.Scopes,
 		client:   newNoRedirectHTTPClient(nil),
+		now:      time.Now,
 		cacheTTL: 10 * time.Minute,
 	}, nil
 }
@@ -166,7 +181,9 @@ func (v *JWTVerifier) key(ctx context.Context, kid string) (any, error) {
 		if err := v.refreshKeys(ctx); err != nil {
 			return nil, err
 		}
-		keys, _ = v.cachedKeys(ctx)
+		if keys, err = v.cachedKeys(ctx); err != nil {
+			return nil, err
+		}
 		key, ok = keys[kid]
 	}
 	if !ok {
@@ -178,7 +195,7 @@ func (v *JWTVerifier) key(ctx context.Context, kid string) (any, error) {
 func (v *JWTVerifier) cachedKeys(ctx context.Context) (map[string]any, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if len(v.keys) > 0 && time.Since(v.fetched) < v.cacheTTL {
+	if len(v.keys) > 0 && v.now().Sub(v.fetched) < v.cacheTTL {
 		return v.keys, nil
 	}
 	if err := v.fetchKeysLocked(ctx); err != nil {
@@ -193,7 +210,26 @@ func (v *JWTVerifier) refreshKeys(ctx context.Context) error {
 	return v.fetchKeysLocked(ctx)
 }
 
+// fetchKeysLocked downloads the keys, or reports the previous outcome while the
+// cooldown lasts.
 func (v *JWTVerifier) fetchKeysLocked(ctx context.Context) error {
+	cooldown := jwksRefreshCooldown
+	if v.refreshErr != nil {
+		cooldown = jwksRetryCooldown
+	}
+	now := v.now()
+	if !v.lastRefresh.IsZero() && now.Sub(v.lastRefresh) < cooldown {
+		return v.refreshErr
+	}
+	v.lastRefresh = now
+	// The outcome is shared, so one caller's disconnect must not fail the others.
+	fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), jwksFetchTimeout)
+	defer cancel()
+	v.refreshErr = v.fetchKeysOnceLocked(fetchCtx)
+	return v.refreshErr
+}
+
+func (v *JWTVerifier) fetchKeysOnceLocked(ctx context.Context) error {
 	if err := validateHTTPSURL("oauth jwks url", v.jwksURL); err != nil {
 		return err
 	}
@@ -213,7 +249,14 @@ func (v *JWTVerifier) fetchKeysLocked(ctx context.Context) error {
 	var doc struct {
 		Keys []jwk `json:"keys"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxJWKSBytes+1))
+	if err != nil {
+		return err
+	}
+	if len(body) > maxJWKSBytes {
+		return fmt.Errorf("jwks response exceeds %d bytes", maxJWKSBytes)
+	}
+	if err := json.Unmarshal(body, &doc); err != nil {
 		return err
 	}
 	keys := make(map[string]any, len(doc.Keys))
@@ -231,7 +274,7 @@ func (v *JWTVerifier) fetchKeysLocked(ctx context.Context) error {
 		return errors.New("jwks contained no usable RSA signing keys")
 	}
 	v.keys = keys
-	v.fetched = time.Now()
+	v.fetched = v.now()
 	return nil
 }
 

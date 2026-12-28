@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 
 	"github.com/Dzarlax-AI/personal-memory/internal/contextcatalog"
 	"github.com/mark3labs/mcp-go/mcp"
@@ -87,6 +88,7 @@ func (s *Server) ensureProject(ctx context.Context, req mcp.CallToolRequest) (*m
 	}
 	result, err := contextcatalog.EnsureProject(s.registration.CatalogDir, s.user, input)
 	if err != nil {
+		slog.Warn("project registration failed", "error", err)
 		return projectRegistrationResult(contextcatalog.RegistrationResult{Status: "unavailable"}), nil
 	}
 	return projectRegistrationResult(result), nil
