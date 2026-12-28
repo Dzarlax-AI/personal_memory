@@ -65,7 +65,7 @@ Call it without `kind` for counts, then with one of these kinds:
 | `similar` | Pairs with close meaning, most similar first. `different_numbers` marks pairs whose versions, dates, or amounts differ. |
 | `expired` | Past `valid_until`. Recall already hides them. |
 | `unverified` | Not permanent, and neither changed nor verified within the period set for the namespace, most recalled first. Requires `VERIFY_AFTER_DAYS`. |
-| `unused` | Not permanent, and neither changed nor recalled for `days` (90 by default), longest unused first. |
+| `unused` | Not permanent, and neither changed nor recalled for `days` (90 by default), longest unused first. Dates more than one day in the future are ignored. |
 | `ungrouped` | No `primary_tag`. `suggested_primary_tags` lists the fact's tags that already group other facts in the same namespace. |
 
 A candidate is not necessarily wrong. Similar facts can both be correct, and an
