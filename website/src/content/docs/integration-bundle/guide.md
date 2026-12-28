@@ -12,13 +12,13 @@ The current release has these independently validated identities:
 
 | Component | Version |
 |---|---|
-| Bundle | `0.3.0` |
+| Bundle | `0.4.0` |
 | Contract | `1.0.0` |
 | Public conformance suite | `1.1.0` |
-| Client workflow suite | `1.1.0` (synthetic checks for project registration and write recommendations) |
+| Client workflow suite | `2.0.0` (synthetic checks for project registration) |
 | Client artifact formats | `1.0.0` |
 
-The standalone executable embeds the manifest, canonical policy, client templates, normative contract, and public conformance suite. It verifies their bound identities, renders one capability-specific artifact set, then installs, updates, verifies, rolls back, or exports it. Bundle 0.3.0 adds an optional shadow write recommendation workflow and retains project registration, while preserving the normative 1.0.0 contract and 1.1.0 public suite. The canonical policy payload's bundle identity changes with the bundle version; canonical rule IDs and normative text do not. A client wrapper may make a rule more concrete, but it must preserve every canonical rule.
+The standalone executable embeds the manifest, canonical policy, client templates, normative contract, and public conformance suite. It verifies their bound identities, renders one capability-specific artifact set, then installs, updates, verifies, rolls back, or exports it. Bundle 0.4.0 removes the write recommendation workflow, because current servers no longer provide its tool, and retains project registration, while preserving the normative 1.0.0 contract and 1.1.0 public suite. The canonical policy payload's bundle identity changes with the bundle version; canonical rule IDs and normative text do not. A client wrapper may make a rule more concrete, but it must preserve every canonical rule.
 
 ### Optional project registration
 
@@ -30,13 +30,9 @@ Only a complete `created` or `existing` result with `project_id`, `tag`, and `ca
 
 The bundle has nine synthetic workflow contract cases and package tests for prerequisite gating and returned-identity validation. These validate the rendered instructions and shared contract helpers; they do not constitute evidence from live Codex, Claude, ChatGPT, or generic MCP sessions.
 
-### Optional shadow write recommendations
+### Upgrading from an earlier bundle
 
-Use the recommendation workflow only after discovering the exact `get_write_recommendation` tool and its `operation_ref` input schema in the current MCP session. If unavailable, say the lookup is unavailable and keep the baseline memory flow. After a successful eligible `store_fact`, read a recommendation only when the result returned `ai.operation_ref` or the text fallback `ai_operation_ref`; do not infer eligibility from a shadow status, duplicate, bypass, or missing reference. Validate and pass the exact returned 32-character lowercase hexadecimal reference.
-
-Read once. If the result is `pending`, make at most one delayed follow-up read with the same reference. If it remains pending, stop and retain the reference for a later explicit user-requested check. Never retry inference. Preserve `pending`, `decided`, `abstained`, `failed`, `outdated`, `not_found`, and `unavailable` as distinct statuses. Show `suggested_primary_tag` and `recommended_related_tags` as recommendations. Keep abstention distinctions such as `non_project`, `multiple_projects`, `other_project`, and `insufficient_context`. Every response is unapplied. Do not add `allow_ai_processing`, infer consent, automatically apply tags, or edit fact content, namespace, or lifecycle. Explicit client tags and primary tags remain authoritative.
-
-Current servers no longer provide this tool, so clients follow the baseline memory flow. The instructions stay in bundle 0.3.0 for older servers. The recommendation workflow cases are synthetic contract checks, not evidence from a live proprietary client.
+`update` accepts verified 0.2.0 and 0.3.0 installations, keeps their capability configuration, and removes the write recommendation instructions that 0.3.0 installed. `rollback` restores the previous artifacts exactly. Any other earlier version, or an installation whose managed artifacts were edited, is refused.
 
 No prompt, memory content, document content, task content, credential, user identifier, path, endpoint, vector, or hidden reasoning is embedded in the bundle.
 

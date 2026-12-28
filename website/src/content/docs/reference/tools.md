@@ -30,7 +30,7 @@ To enable registration, set `MEMORY_AI_CONFIG_FILE` to a private mode-0600 file:
 ```
 
 Keep `catalog_dir` on a persistent private volume without symlink components.
-The catalog holds at most 32 projects. `cmd/context-catalog` exports, validates,
+The catalog holds at most 128 projects. `cmd/context-catalog` exports, validates,
 and publishes a reviewed catalog.
 
 ## Optional assertion subject on writes

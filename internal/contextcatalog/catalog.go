@@ -17,13 +17,16 @@ import (
 
 const (
 	SchemaVersion        = 1
-	MaxEntries           = 32
-	MaxSnapshotBytes     = 64 * 1024
+	MaxEntries           = 128
 	MaxDescriptionLen    = 4 * 1024
 	MaxSummaryBytes      = 2 * 1024
 	MaxRegistrationBytes = 8 * 1024
-	MaxEvidenceBytes     = 4 * 1024
-	MaxEvidenceItems     = 4
+	// MaxSnapshotBytes leaves room for every entry at the registration limit plus
+	// the identity and list fields that a stored entry adds, so
+	// a full catalog is reported as an entry limit, not as an oversized file.
+	MaxSnapshotBytes = MaxEntries * (MaxRegistrationBytes + 4*1024)
+	MaxEvidenceBytes = 4 * 1024
+	MaxEvidenceItems = 4
 )
 
 var (

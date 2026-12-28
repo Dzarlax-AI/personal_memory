@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -129,7 +130,19 @@ func runAnalyze(ctx context.Context, args []string, stdout io.Writer, now func()
 			eligible++
 		}
 	}
-	_, err = fmt.Fprintf(stdout, "mode=analyze complete=true scanned=%d findings=%d eligible_for_quarantine=%d batch_id=%s\n", manifest.Scanned, len(manifest.Findings), eligible, manifest.BatchID)
+	relations := manifest.Relations()
+	dangling, unchecked := "not_checked", "not_checked"
+	if relations.Checked {
+		dangling, unchecked = strconv.Itoa(relations.Dangling), strconv.Itoa(relations.UncheckedFacts)
+	}
+	for _, finding := range manifest.Findings {
+		if len(finding.MissingRelations) > 0 {
+			if _, err := fmt.Fprintf(stdout, "dangling_link point_id=%s missing=%s\n", finding.PointID, strings.Join(finding.MissingRelations, ",")); err != nil {
+				return err
+			}
+		}
+	}
+	_, err = fmt.Fprintf(stdout, "mode=analyze complete=true scanned=%d findings=%d eligible_for_quarantine=%d dangling_links=%s relations_unchecked=%s batch_id=%s\n", manifest.Scanned, len(manifest.Findings), eligible, dangling, unchecked, manifest.BatchID)
 	return err
 }
 

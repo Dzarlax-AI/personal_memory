@@ -136,6 +136,21 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	return counter.stop(ctx)
 }
 
+// recordRecalls counts shown facts on a best-effort basis: a stopped counter
+// must not cost the caller an answer that was already found. Cancellation of
+// the request itself is still an error.
+func (s *Server) recordRecalls(ctx context.Context, result *RecallFactsResult) error {
+	err := s.countRecalls(ctx, result)
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return err
+	}
+	slog.Warn("recall counters were not updated", "fact_count", len(result.Facts), "error", err)
+	return nil
+}
+
 func (s *Server) countRecalls(ctx context.Context, result *RecallFactsResult) error {
 	s.recallCounterMu.Lock()
 	counter := s.recallCounter
@@ -222,6 +237,7 @@ func (s *Server) RegisterTools(srv *server.MCPServer) {
 		mcp.WithIdempotentHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(false),
 		mcp.WithString("query", mcp.Description("Natural language search query"), mcp.Required()),
+		mcp.WithString("tags", mcp.Description("Comma-separated tags; only facts that have all of them match")),
 		mcp.WithString("namespace", mcp.Description("Filter by namespace")),
 		mcp.WithNumber("limit", mcp.Description("Max results (default 5)")),
 		mcp.WithString("lifecycle_mode", mcp.Description("Lifecycle intent: current (default), history, as_of, or include_all")),
@@ -245,6 +261,7 @@ func (s *Server) RegisterTools(srv *server.MCPServer) {
 		mcp.WithString("subject_context", mcp.Description("Optional untrusted component description, at most 2048 UTF-8 bytes; distinct from recording origin")),
 		mcp.WithString("namespace", mcp.Description("Namespace")),
 		mcp.WithBoolean("permanent", mcp.Description("Set permanent flag")),
+		mcp.WithString("valid_until", mcp.Description("New exact YYYY-MM-DD expiry date; an empty string removes it, omission keeps it")),
 		mcp.WithString("lifecycle_state", mcp.Description("Optional replacement lifecycle state")),
 		mcp.WithBoolean("canonical", mcp.Description("Current-only authority hint")),
 		mcp.WithString("provenance_source", mcp.Description("Non-empty provenance source")),
@@ -321,6 +338,7 @@ func (s *Server) RegisterTools(srv *server.MCPServer) {
 		mcp.WithDestructiveHintAnnotation(false),
 		mcp.WithIdempotentHintAnnotation(true),
 		mcp.WithOpenWorldHintAnnotation(false),
+		mcp.WithString("tags", mcp.Description("Comma-separated tags; only facts that have all of them match")),
 		mcp.WithString("namespace", mcp.Description("Filter by namespace")),
 	), s.listFacts)
 
@@ -398,12 +416,33 @@ func boolParam(args map[string]interface{}, key string, def bool) bool {
 	return b
 }
 
+// boolValue is the strict form used before writes: a wrong type is reported
+// instead of being stored as is or read as false.
+func boolValue(args map[string]interface{}, key string, def bool) (bool, error) {
+	v, ok := args[key]
+	if !ok || v == nil {
+		return def, nil
+	}
+	b, ok := v.(bool)
+	if !ok {
+		return false, fmt.Errorf("%s must be a boolean, got %T", key, v)
+	}
+	return b, nil
+}
+
 func tagsParam(args map[string]interface{}) []string {
 	v, ok := args["tags"]
 	if !ok || v == nil {
 		return nil
 	}
 	return tagsParamFromPayload(v)
+}
+
+// tagsFilter returns the requested tags without surrounding spaces, blanks, or
+// repeats, so "a, b" matches the tags as they were stored.
+func tagsFilter(args map[string]interface{}) []string {
+	tags, _ := normalizeFactTags(tagsParam(args), "")
+	return tags
 }
 
 func tagsParamFromPayload(v interface{}) []string {
@@ -856,7 +895,10 @@ func (s *Server) storeFact(ctx context.Context, req mcp.CallToolRequest) (*mcp.C
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 	}
-	permanent := boolParam(args, "permanent", false)
+	permanent, err := boolValue(args, "permanent", false)
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
 	validUntil, err := validUntilArgument(args)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
@@ -976,7 +1018,7 @@ func (s *Server) recallFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	tags := tagsParam(args)
+	tags := tagsFilter(args)
 	namespace := strParam(args, "namespace")
 	limit, err := intParam(args, "limit", 5)
 	if err != nil {
@@ -987,7 +1029,7 @@ func (s *Server) recallFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp
 	}
 
 	cacheKey := recallFactsCacheKey(query, namespace, tags, limit, lifecycleOptions)
-	cached, flight, err := s.cache.AcquireRecall(ctx, cacheKey, func(result *RecallFactsResult) error { return s.countRecalls(ctx, result) })
+	cached, flight, err := s.cache.AcquireRecall(ctx, cacheKey, func(result *RecallFactsResult) error { return s.recordRecalls(ctx, result) })
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("record recall failed: %v", err)), nil
 	}
@@ -1039,7 +1081,7 @@ func (s *Server) recallFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp
 		})
 	}
 	result.Count = len(result.Facts)
-	if err := s.countRecalls(ctx, &result); err != nil {
+	if err := s.recordRecalls(ctx, &result); err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("record recall failed: %v", err)), nil
 	}
 	s.cache.FinishRecall(cacheKey, flight, &result)
@@ -1113,6 +1155,17 @@ func (s *Server) updateFact(ctx context.Context, req mcp.CallToolRequest) (*mcp.
 	parsedLifecycle, err := parseLifecycleInput(args, false)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
+	}
+	permanent, err := boolValue(args, "permanent", false)
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	clearValidUntil := args["valid_until"] == ""
+	validUntil := ""
+	if !clearValidUntil {
+		if validUntil, err = validUntilArgument(args); err != nil {
+			return mcp.NewToolResultError(err.Error() + "; an empty string removes the date"), nil
+		}
 	}
 
 	oldCandidate, targetError := s.mutationTarget(ctx, args, "old_query")
@@ -1230,8 +1283,13 @@ func (s *Server) updateFact(ctx context.Context, req mcp.CallToolRequest) (*mcp.
 		payload["tags"] = normalizedTags
 		payload["primary_tag"] = primaryTag
 	}
-	if v, ok := args["permanent"]; ok && v != nil {
-		payload["permanent"] = v
+	if args["permanent"] != nil {
+		payload["permanent"] = permanent
+	}
+	if clearValidUntil {
+		delete(payload, "valid_until")
+	} else if validUntil != "" {
+		payload["valid_until"] = validUntil
 	}
 	if parsedLifecycle.Present {
 		targetLifecycle.TransitionedAt = lifecycleTransitionedAt(currentLifecycle, targetLifecycle, updatedAt)
@@ -1450,6 +1508,7 @@ func (s *Server) importFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp
 		itemIndex      int
 		source         map[string]interface{}
 		text           string
+		permanent      bool
 		namespace      string
 		pointID        string
 		lifecycle      lifecycle.View
@@ -1499,6 +1558,11 @@ func (s *Server) importFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp
 			setOutcome(index, "invalid", "", err.Error(), nil)
 			continue
 		}
+		permanent, err := boolValue(f, "permanent", false)
+		if err != nil {
+			setOutcome(index, "invalid", "", err.Error(), nil)
+			continue
+		}
 
 		namespace := NormalizeNamespace(stringFromPayload(f["namespace"]))
 		pointID := PointID(namespace, text)
@@ -1511,7 +1575,6 @@ func (s *Server) importFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp
 			}
 		}
 		if hasLifecycle {
-			var err error
 			importedLifecycle, err = lifecycle.Parse(f, pointID)
 			if err != nil {
 				slog.Warn("import lifecycle validation failed", "item_index", index, "point_id", pointID, "error", err)
@@ -1524,6 +1587,7 @@ func (s *Server) importFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp
 			itemIndex:    index,
 			source:       f,
 			text:         text,
+			permanent:    permanent,
 			namespace:    namespace,
 			pointID:      pointID,
 			lifecycle:    importedLifecycle,
@@ -1594,7 +1658,7 @@ func (s *Server) importFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp
 				"namespace":    candidate.namespace,
 				"tags":         nil,
 				"primary_tag":  nil,
-				"permanent":    candidate.source["permanent"],
+				"permanent":    candidate.permanent,
 				"created_at":   candidate.source["created_at"],
 				"recall_count": 0,
 			}
@@ -1700,7 +1764,7 @@ func (s *Server) listFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp.C
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 	namespace := strParam(args, "namespace")
-	tags := tagsParam(args)
+	tags := tagsFilter(args)
 
 	filters := activeMemoryFilters(s.buildFilters(tags, namespace))
 	points, err := s.qdrant.ScrollAll(ctx, filters, false)

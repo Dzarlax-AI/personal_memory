@@ -12,10 +12,10 @@ import (
 const (
 	currentBundleSchema        = 1
 	currentPolicySchema        = 1
-	BundleVersion              = "0.3.0"
+	BundleVersion              = "0.4.0"
 	ContractVersion            = "1.0.0"
 	SuiteVersion               = "1.1.0"
-	ClientWorkflowSuiteVersion = "1.1.0"
+	ClientWorkflowSuiteVersion = "2.0.0"
 )
 
 var canonicalClientInventories = map[conformance.ClientFamily]ClientManifest{
@@ -201,6 +201,9 @@ type Bundle struct {
 	policySource    []byte
 	templates       map[string][]byte
 	telemetryTuples map[string]map[string]bool
+
+	// writeRecommendationText is set only on the pinned 0.3.0 predecessor.
+	writeRecommendationText string
 }
 
 type CapabilityState string

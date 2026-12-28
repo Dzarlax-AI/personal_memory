@@ -76,7 +76,7 @@ integrationbundle/         — embedded manifest/policy/templates, validated ren
 
 ### Writing
 - `store_fact(fact, tags?, primary_tag?, namespace?, permanent?, valid_until?, lifecycle_state?, ...)` — embed and save a fact; optional lifecycle inputs create a validated explicit target
-- `update_fact(old_query, new_fact, lifecycle_state?, ...)` — find by similarity or exact ID, replace text, and preserve or explicitly replace lifecycle metadata
+- `update_fact(old_query, new_fact, valid_until?, lifecycle_state?, ...)` — find by similarity or exact ID, replace text, and preserve or explicitly replace lifecycle metadata; an empty `valid_until` removes the expiry date
 - `set_fact_lifecycle(point_id, lifecycle_state, ...)` — replace validated lifecycle metadata by exact ID without re-embedding
 - `delete_fact(query, namespace?)` — find by similarity and delete
 - `forget_old(days?, namespace?, dry_run?)` — deprecated content-free maintenance preview; direct deletion is refused
@@ -242,7 +242,7 @@ Never hardcode credentials. Use `.env` file (excluded from git).
 
 ### Client integration bundle
 
-- `cmd/memory-integration` manages bundle `0.1.0` for Codex, Claude, ChatGPT, and generic MCP targets; client configuration roots are explicit and never inferred.
+- `cmd/memory-integration` manages bundle `0.4.0` for Codex, Claude, ChatGPT, and generic MCP targets; client configuration roots are explicit and never inferred.
 - Codex activation merges a managed block into target-root `AGENTS.md` and installs a skill. Claude activation installs rules/skill and merges only its owned hook into `settings.json`. ChatGPT always requires an official UI/admin step.
 - `integrationbundle` mutations are supported only on Darwin and Linux, use no-follow root-relative writes, locking, verified state, bounded backups, and compare-before-restore recovery. User override files are never overwritten.
 - `conformance-adapter` emits normalized bundle-policy/artifact traces only from canonical enum-only policy recipes, never from suite assertions. Recipes are identity-bound and authorized by referenced rules; selected rendered artifacts must decode to the matching canonical policy/config. It never reads real prompts, tools, credentials, endpoints, or client state, and its reports are not live proprietary-client evidence.
