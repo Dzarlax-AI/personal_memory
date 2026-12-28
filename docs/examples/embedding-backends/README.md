@@ -47,7 +47,7 @@ before starting the pinned service.
 request slot, 2048 context, 1 GiB memory and no swap. It exposes no host port and
 attaches the model only to an internal Docker network. Merge the server's new
 network with its existing deployment networks; do not replace Traefik/Qdrant
-connectivity. Preserve API-key/OAuth, Todoist and browser auth configuration.
+connectivity. Preserve API-key/OAuth and browser auth configuration.
 
 On the VPS, check the GGUF against:
 

@@ -152,7 +152,6 @@ MEMORY_DOMAIN=example.com
 API_KEY=replace_with_generated_secret
 ALLOW_INSECURE_AUTH=false
 ENABLE_RAG=false
-ENABLE_TODOIST=false
 ENABLE_VIZ=false
 ```
 

@@ -396,43 +396,6 @@ func TestLoadRejectsUnsafeRanges(t *testing.T) {
 	}
 }
 
-func TestLoadTodoistDisabledDoesNotRequireToken(t *testing.T) {
-	setSecureTestEnv(t)
-	t.Setenv("ENABLE_TODOIST", "false")
-	t.Setenv("TODOIST_TOKEN", "")
-
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("disabled Todoist must not require TODOIST_TOKEN: %v", err)
-	}
-	if cfg.EnableTodoist {
-		t.Fatal("expected Todoist to remain disabled")
-	}
-}
-
-func TestLoadTodoistEnabledRequiresTokenAndAPIKey(t *testing.T) {
-	t.Run("token", func(t *testing.T) {
-		setSecureTestEnv(t)
-		t.Setenv("ENABLE_TODOIST", "true")
-		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "TODOIST_TOKEN") {
-			t.Fatalf("expected TODOIST_TOKEN error, got %v", err)
-		}
-	})
-
-	t.Run("api key", func(t *testing.T) {
-		setSecureTestEnv(t)
-		t.Setenv("ENABLE_TODOIST", "true")
-		t.Setenv("TODOIST_TOKEN", "todoist-token")
-		t.Setenv("API_KEY", "")
-		t.Setenv("OAUTH_ENABLED", "true")
-		t.Setenv("OAUTH_ISSUER", "https://auth.example.com/application/o/memory")
-		t.Setenv("OAUTH_RESOURCE", "https://mcp.example.com")
-		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "API_KEY") {
-			t.Fatalf("expected API_KEY error, got %v", err)
-		}
-	})
-}
-
 func TestLoadAuthFailsClosedUnlessExplicitlyAllowed(t *testing.T) {
 	setSecureTestEnv(t)
 	t.Setenv("API_KEY", "")
@@ -504,8 +467,6 @@ func TestLoadIndexerDoesNotRequireOrParseServerFeatures(t *testing.T) {
 	t.Setenv("ENABLE_RAG", "true")
 	t.Setenv("API_KEY", "")
 	t.Setenv("ALLOW_INSECURE_AUTH", "not-a-boolean")
-	t.Setenv("ENABLE_TODOIST", "not-a-boolean")
-	t.Setenv("TODOIST_TOKEN", "")
 	t.Setenv("ENABLE_VIZ", "not-a-boolean")
 	t.Setenv("VIZ_PROXY_SECRET", "")
 	t.Setenv("OAUTH_ENABLED", "not-a-boolean")
@@ -677,8 +638,6 @@ func setSecureTestEnv(t *testing.T) {
 	unsetTestEnv(t, "CONTRADICTION_LOW")
 	t.Setenv("API_KEY", "test-key")
 	t.Setenv("ALLOW_INSECURE_AUTH", "false")
-	t.Setenv("ENABLE_TODOIST", "false")
-	t.Setenv("TODOIST_TOKEN", "")
 	t.Setenv("ENABLE_VIZ", "false")
 	t.Setenv("VIZ_PROXY_SECRET", "")
 	t.Setenv("OAUTH_ENABLED", "false")

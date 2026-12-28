@@ -26,7 +26,8 @@ lets you inspect facts, explore similar entries, and browse indexed documents.
 
 The client still needs instructions to use memory: connecting an MCP endpoint
 makes tools available; the [client integration bundle](https://dzarlax-ai.github.io/personal_memory/integration-bundle/guide/)
-provides the policy for when to recall, save, and keep tasks in Todoist.
+provides the policy for when to recall and save, and for keeping tasks in a
+separately connected Todoist instead of memory.
 
 ## What you can do
 
@@ -38,11 +39,9 @@ provides the policy for when to recall, save, and keep tasks in Todoist.
 | **Clean up with your assistant** | `review_memory` lists similar, expired, unused, and ungrouped facts; the assistant proposes changes and applies the ones you confirm. |
 | **See what is stored** | Use the Memory, Quality, and Documents workspace, with graph and timeline views for exploration. |
 | **Choose your embedding backend** | Run TEI or llama.cpp locally, or explicitly select OpenAI or Google Gemini; facts and documents can use separate profiles. |
-| **Connect task tools** | Enable a separate Todoist MCP endpoint with its token kept on the server. |
 | **Maintain your data** | Export facts, take Qdrant snapshots, and use explicit maintenance and migration workflows. |
 
-Document search, the browser workspace, and Todoist are separately configured.
-The service runs without a generative model.
+Document search and the browser workspace are separately configured. The service runs without a generative model.
 
 ## Architecture
 
@@ -62,7 +61,6 @@ flowchart TB
         app --> memory["Fact memory + lifecycle rules"]
         app --> rag["Document search + indexing · optional"]
         app --> viz["Workspace + JSON APIs · optional"]
-        app --> tasks["Todoist tools · optional"]
     end
 
     memory --> embed["Selected embedding backend"]
@@ -73,7 +71,6 @@ flowchart TB
     rag --> qdrant
     viz --> qdrant
     files["Markdown / text files"] --> rag
-    tasks --> todoist["Todoist API"]
 ```
 
 **The two main data paths:**
@@ -109,7 +106,7 @@ and applies the ones you confirm.
 ### Connections and trust boundaries
 
 `/memory` is the Streamable HTTP MCP endpoint. Optional document tools use that
-same endpoint; Todoist uses `/todoist`, and the browser workspace uses `/viz/`.
+same endpoint, and the browser workspace uses `/viz/`.
 The local release binds unauthenticated access to loopback. Remote installations
 require authentication; Qdrant and local model servers stay on internal networks.
 
@@ -226,7 +223,7 @@ curl -fsS https://mcp.example.com/health
 # ok
 ```
 
-Connect clients to `https://mcp.example.com/memory` with `X-API-Key` or a Bearer API key. Todoist uses a distinct `/todoist` endpoint and needs explicit enablement.
+Connect clients to `https://mcp.example.com/memory` with `X-API-Key` or a Bearer API key.
 
 See [Upgrade and rollback](https://dzarlax-ai.github.io/personal_memory/operations/upgrade-rollback/) for local and production rollback procedures.
 

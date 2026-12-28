@@ -50,7 +50,7 @@ services:
       EMBED_PROFILES_FILE: /config/embedding-profiles.json
     volumes:
       - ${EMBED_PROFILES_PATH:?reviewed profile file required}:/config/embedding-profiles.json:ro
-    # Retain existing application networks for Qdrant/Traefik/Todoist.
+    # Retain existing application networks for Qdrant/Traefik.
     networks: [embedding_local]
 networks:
   embedding_local:

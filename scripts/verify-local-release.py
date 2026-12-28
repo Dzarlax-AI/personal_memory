@@ -58,7 +58,6 @@ def main() -> None:
         "ALLOW_INSECURE_AUTH": "true",
         "OAUTH_ENABLED": "false",
         "ENABLE_RAG": "false",
-        "ENABLE_TODOIST": "false",
         "ENABLE_VIZ": "false",
         "EMBED_MODEL": "intfloat/multilingual-e5-small",
         "EMBED_MODEL_REVISION": "614241f622f53c4eeff9890bdc4f31cfecc418b3",

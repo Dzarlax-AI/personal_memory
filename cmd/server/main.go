@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -24,7 +25,6 @@ import (
 	"github.com/Dzarlax-AI/personal-memory/internal/qdrant"
 	"github.com/Dzarlax-AI/personal-memory/internal/rag"
 	"github.com/Dzarlax-AI/personal-memory/internal/readiness"
-	"github.com/Dzarlax-AI/personal-memory/internal/todoist"
 	"github.com/Dzarlax-AI/personal-memory/internal/viz"
 	"github.com/go-chi/chi/v5"
 	mcpmiddleware "github.com/go-chi/chi/v5/middleware"
@@ -53,7 +53,6 @@ func main() {
 
 	slog.Info("starting personal-memory server",
 		"port", cfg.Port,
-		"todoist", cfg.EnableTodoist,
 		"viz", cfg.EnableViz,
 	)
 	var accessVerifier accessauth.TokenVerifier
@@ -212,26 +211,8 @@ func main() {
 	memoryRoutes := memoryRouteHandler(nativeMemory, nativeOperational, accessMemory, cfg.Access.EnableMCP)
 	registerMemoryRoutes(r, memoryRoutes)
 
-	// Todoist MCP is registered only when explicitly enabled. Config validation
-	// requires its token and API key only behind that feature gate.
-	if cfg.EnableTodoist {
-		tc := todoist.NewClient(cfg.TodoistToken)
-		todoistSrv := todoist.NewServer(tc)
-		mcpTodoist := server.NewMCPServer("personal-todoist", "1.0.0",
-			server.WithToolCapabilities(true),
-		)
-		todoistSrv.RegisterTools(mcpTodoist)
-
-		todoistHTTP := newMCPTransport(mcpTodoist, true)
-		transports = append(transports, todoistHTTP)
-		r.Group(func(r chi.Router) {
-			r.Use(middleware.APIKeyAuth(cfg.APIKey))
-			r.Use(middleware.RequestBodyLimit(mcpRequestBodyLimit))
-			r.Handle("/todoist", todoistHTTP)
-			r.Handle("/todoist/", todoistHTTP)
-		})
-
-		slog.Info("todoist MCP enabled")
+	if enabled, _ := strconv.ParseBool(os.Getenv("ENABLE_TODOIST")); enabled {
+		slog.Warn("the built-in Todoist MCP was removed; ENABLE_TODOIST is ignored and /todoist is not served")
 	}
 
 	// Viz dashboard (optional). Cloudflare Access can add a browser-specific

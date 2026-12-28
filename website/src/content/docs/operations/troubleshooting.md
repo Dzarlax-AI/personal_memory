@@ -2,13 +2,13 @@
 title: Troubleshooting
 ---
 
-**Authentication:** For production or a remote service, confirm `API_KEY` is set unless OAuth protects `/memory`; Todoist needs both `API_KEY` and `TODOIST_TOKEN` when enabled. Keep `ALLOW_INSECURE_AUTH=false` in staging and production. The standalone local release intentionally uses `ALLOW_INSECURE_AUTH=true` with no key and is safe only because the published port is exactly loopback-only `127.0.0.1:8000`.
+**Authentication:** For production or a remote service, confirm `API_KEY` is set unless OAuth protects `/memory`. Keep `ALLOW_INSECURE_AUTH=false` in staging and production. The standalone local release intentionally uses `ALLOW_INSECURE_AUTH=true` with no key and is safe only because the published port is exactly loopback-only `127.0.0.1:8000`.
 
 **Embedding identity:** A startup mismatch between configured TEI identity and collection metadata is intentional. Do not override it; restore the compatible image/configuration or follow the explicit adoption path for verified legacy collections.
 
 **Health and readiness:** `/health` only shows that the process is running. `/ready` returns `200` when the Qdrant memory collection and the memory embedding backend respond, otherwise `503`, and names the unavailable dependency; details are in the log. Results are cached for 10 seconds. Cloud embedding providers are metered, so they are reported as `not_checked`. `/ready` needs no auth and is not routed by the shipped Traefik rule. Do not use it as a container liveness check: restarting this process does not fix a dependency.
 
-**Routes:** `/health` is public. Production or remote `/memory` requires API-key or configured OAuth auth; the standalone local loopback endpoint does not. `/todoist` is absent until enabled. Production `/viz` requires `VIZ_PROXY_SECRET`, and Traefik must overwrite the trusted proxy-secret header only after successful ForwardAuth.
+**Routes:** `/health` is public. Production or remote `/memory` requires API-key or configured OAuth auth; the standalone local loopback endpoint does not. Production `/viz` requires `VIZ_PROXY_SECRET`, and Traefik must overwrite the trusted proxy-secret header only after successful ForwardAuth.
 
 **Indexing:** RAG requires `ENABLE_RAG=true` and a readable `RAG_DOCUMENTS_DIR`. Confirm the bind mount and use `cmd/indexer` or `reindex_documents`; incomplete walks and dangerous stale cleanup are deliberately refused.
 

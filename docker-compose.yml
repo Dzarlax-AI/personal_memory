@@ -35,7 +35,6 @@ services:
       - EMBED_MODEL=${EMBED_MODEL:-intfloat/multilingual-e5-small}
       - EMBED_MODEL_REVISION=${EMBED_MODEL_REVISION:-614241f622f53c4eeff9890bdc4f31cfecc418b3}
       - ADOPT_EXISTING_EMBEDDING_IDENTITY=${ADOPT_EXISTING_EMBEDDING_IDENTITY:-false}
-      - ENABLE_TODOIST=${ENABLE_TODOIST:-false}
       - ENABLE_VIZ=${ENABLE_VIZ:-false}
     volumes:
       - qdrant_snapshots:/qdrant/snapshots:rw
@@ -45,7 +44,7 @@ services:
       - "traefik.enable=true"
       # MCP endpoints — no Traefik auth, app checks X-API-Key
       - "traefik.http.routers.memory-mcp.entrypoints=https"
-      - "traefik.http.routers.memory-mcp.rule=Host(`mcp.${MEMORY_DOMAIN}`) && (PathPrefix(`/memory`) || PathPrefix(`/todoist`) || Path(`/.well-known/oauth-protected-resource`) || Path(`/health`))"
+      - "traefik.http.routers.memory-mcp.rule=Host(`mcp.${MEMORY_DOMAIN}`) && (PathPrefix(`/memory`) || Path(`/.well-known/oauth-protected-resource`) || Path(`/health`))"
       - "traefik.http.routers.memory-mcp.tls.certresolver=letsEncrypt"
       - "traefik.http.services.memory-mcp.loadbalancer.server.port=8000"
       # Viz dashboard — protected by Authentik ForwardAuth
