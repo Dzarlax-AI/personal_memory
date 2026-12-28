@@ -4,8 +4,7 @@ description: Connect an MCP client to the Streamable HTTP endpoints.
 ---
 
 Production or remote Memory is available at `https://mcp.example.com/memory`;
-document-search tools share that endpoint when RAG is enabled. Todoist is a
-separate, API-key-only endpoint at `/todoist` and is absent until enabled.
+document-search tools share that endpoint when RAG is enabled.
 
 For production or remote `/memory`, send either `X-API-Key: <API_KEY>` or
 `Authorization: Bearer <API_KEY>`. OAuth tokens are accepted only when OAuth is

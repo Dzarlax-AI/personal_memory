@@ -10,8 +10,8 @@ Use `.env` (not source control) for deployment values. Required values are enfor
 | --- | --- | --- |
 | `MCP_PORT` | `8000` | HTTP port; integer 1–65535. |
 | `MEMORY_DOMAIN` | none | Required by the Compose/Traefik deployment; also supplies OAuth resource defaults. |
-| `API_KEY` | none | Required unless generic OAuth is enabled or isolated development enables `ALLOW_INSECURE_AUTH`; always required for Todoist. Cloudflare Access on `/memory/oauth` does not replace the native endpoint's API key. |
-| `ALLOW_INSECURE_AUTH` | `false` | Isolated-development escape hatch for `/memory` without API-key/OAuth auth and for Viz without `VIZ_PROXY_SECRET`; it never removes Todoist's `API_KEY` requirement. Never enable in staging or production. |
+| `API_KEY` | none | Required unless generic OAuth is enabled or isolated development enables `ALLOW_INSECURE_AUTH`. Cloudflare Access on `/memory/oauth` does not replace the native endpoint's API key. |
+| `ALLOW_INSECURE_AUTH` | `false` | Isolated-development escape hatch for `/memory` without API-key/OAuth auth and for Viz without `VIZ_PROXY_SECRET`. Never enable in staging or production. |
 | `QDRANT_URL` | `http://memory-qdrant:6333` | Qdrant base URL. |
 | `QDRANT_API_KEY_FILE` | none | Absolute path to a file holding the Qdrant service API key (sent as `api-key`). Preferred over `QDRANT_API_KEY`; set at most one. Unset means no Qdrant auth. An unreadable or malformed key fails startup. |
 | `QDRANT_API_KEY` | none | Qdrant service API key as a value; use only where a secret file is impractical. |
@@ -71,8 +71,6 @@ mismatch. See the [configuration examples and migration procedure](https://githu
 | Variable | Default | Requirement / purpose |
 | --- | --- | --- |
 | `MEMORY_AI_CONFIG_FILE` | none | Private JSON configuration for [project registration](../tools/#optional-project-registration). Absent means disabled. The name is historical: settings of the removed server-side AI are accepted and ignored. |
-| `ENABLE_TODOIST` | `false` | Registers Todoist only when true; requires `TODOIST_TOKEN` and `API_KEY`. |
-| `TODOIST_TOKEN` | none | Todoist API token, only when enabled. |
 | `ENABLE_VIZ` | `false` | Registers visualization only when true. |
 | `VIZ_PROXY_SECRET` | none | Required when Viz is enabled unless isolated development explicitly sets `ALLOW_INSECURE_AUTH=true` and Access Viz is disabled. When Access Viz is enabled, the application requires both this proxy secret and a valid browser Access assertion. |
 | `VIZ_SIMILARITY_THRESHOLD` | `0.65` | Visualization graph cosine threshold. |

@@ -62,10 +62,6 @@ type Config struct {
 	BackupInterval time.Duration
 	KeepSnapshots  int
 
-	// Todoist
-	EnableTodoist bool
-	TodoistToken  string
-
 	// Viz
 	EnableViz              bool
 	VizProxySecret         string
@@ -137,10 +133,6 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	enableTodoist, err := envBool("ENABLE_TODOIST")
-	if err != nil {
-		return nil, err
-	}
 	allowInsecureAuth, err := envBool("ALLOW_INSECURE_AUTH")
 	if err != nil {
 		return nil, err
@@ -205,9 +197,6 @@ func Load() (*Config, error) {
 		BackupInterval: backupInterval,
 		KeepSnapshots:  keepSnapshots,
 
-		EnableTodoist: enableTodoist,
-		TodoistToken:  os.Getenv("TODOIST_TOKEN"),
-
 		EnableViz:              enableViz,
 		VizProxySecret:         os.Getenv("VIZ_PROXY_SECRET"),
 		VizSimilarityThreshold: vizThreshold,
@@ -267,7 +256,7 @@ func loadAccessConfig() (AccessConfig, error) {
 // LoadIndexer loads only the configuration used by the standalone document
 // indexer. Server authentication and optional HTTP features are deliberately
 // outside this contract, so a deployment can run the indexer without setting
-// API_KEY, OAuth, Todoist, or visualization variables.
+// API_KEY, OAuth, or visualization variables.
 func LoadIndexer() (*Config, error) {
 	enableRAG, err := envBool("ENABLE_RAG")
 	if err != nil {
@@ -402,14 +391,6 @@ func (c *Config) Validate() error {
 	}
 	if c.APIKey == "" && !c.OAuth.Enabled && !c.AllowInsecureAuth {
 		return fmt.Errorf("API_KEY is required when OAUTH_ENABLED=false (set ALLOW_INSECURE_AUTH=true only for isolated development)")
-	}
-	if c.EnableTodoist {
-		if c.TodoistToken == "" {
-			return fmt.Errorf("TODOIST_TOKEN is required when ENABLE_TODOIST=true")
-		}
-		if c.APIKey == "" {
-			return fmt.Errorf("API_KEY is required when ENABLE_TODOIST=true because the Todoist endpoint is API-key-only")
-		}
 	}
 	if c.EnableViz && c.VizProxySecret == "" && (!c.AllowInsecureAuth || c.Access.EnableViz) {
 		return fmt.Errorf("VIZ_PROXY_SECRET is required when ENABLE_VIZ=true")

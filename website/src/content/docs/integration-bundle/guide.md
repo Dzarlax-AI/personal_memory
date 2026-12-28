@@ -216,7 +216,7 @@ To state that Memory and Documents are not reachable while Todoist is intentiona
 
 `disabled` means intentionally not enabled for the client; `unavailable` means expected or relevant but not usable. Both are distinct from a runtime timeout, which clients must disclose as a failed attempt rather than an empty result.
 
-Todoist is independent of fact memory and document search. When Todoist is disabled, undiscovered, unavailable, or fails, the task remains uncreated. The client may provide manual task text, but it must never fall back to storing the task as a fact or document.
+Todoist is independent of fact memory and document search, and comes from a separate MCP server: Personal Memory does not provide it. When Todoist is disabled, undiscovered, unavailable, or fails, the task remains uncreated. The client may provide manual task text, but it must never fall back to storing the task as a fact or document.
 
 ## Render-only exports and ChatGPT
 
@@ -332,7 +332,7 @@ openclaw mcp login personal-memory
 openclaw mcp doctor personal-memory --probe
 ```
 
-For an API-key-only deployment, configure an `X-API-Key` header through the local OpenClaw MCP settings or `openclaw mcp add --header`. OpenClaw warns about literal secrets in configuration: never commit its config, avoid putting the key directly in shell history, and keep the local state owner-only. Add `/todoist` as a separate MCP server only when Todoist is enabled; otherwise keep the bundle capability explicitly `disabled`.
+For an API-key-only deployment, configure an `X-API-Key` header through the local OpenClaw MCP settings or `openclaw mcp add --header`. OpenClaw warns about literal secrets in configuration: never commit its config, avoid putting the key directly in shell history, and keep the local state owner-only. If you use a Todoist MCP server, add it separately; otherwise keep the bundle capability explicitly `disabled`.
 
 OpenClaw loads operating instructions from `AGENTS.md` in the active agent workspace, normally `~/.openclaw/workspace`. Inject or include the generated canonical policy and tool mapping there without replacing unrelated workspace instructions. In multi-agent setups, repeat this for each workspace that should use Personal Memory; an MCP registry entry alone does not guarantee that every agent receives the same policy.
 
@@ -346,7 +346,7 @@ openclaw mcp doctor personal-memory --probe
 
 The registry, probe, transport, and OAuth commands above follow the [official OpenClaw MCP guide](https://docs.openclaw.ai/cli/mcp); workspace instruction behavior follows the [official OpenClaw workspace guide](https://docs.openclaw.ai/agent-workspace).
 
-For both clients, mark Memory, Documents, and Todoist independently. A successful `/memory` probe does not prove that `/todoist` exists, and a missing or disabled Todoist capability must never fall back to storing a task as a fact.
+For both clients, mark Memory, Documents, and Todoist independently. A successful `/memory` probe does not prove that Todoist tools exist, and a missing or disabled Todoist capability must never fall back to storing a task as a fact.
 
 ## Overrides
 

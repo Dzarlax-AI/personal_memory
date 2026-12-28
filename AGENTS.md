@@ -4,7 +4,7 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 
 ## Project Overview
 
-Self-hosted semantic memory + Todoist integration. Written in Go as a single static binary.
+Self-hosted semantic memory. Written in Go as a single static binary.
 
 Stack:
 - **Qdrant** — vector database for storing embeddings (shared `infra-qdrant` in production)
@@ -21,15 +21,14 @@ Client → Traefik (mcp.<domain>) → memory-mcp:8000 (Go)
            ├─ /memory   → native memory MCP (X-API-Key or optional generic OAuth)
            │             (tools include RAG when ENABLE_RAG=true)
            ├─ /memory/oauth → optional stateless MCP transport authenticated by a signed Cloudflare Access assertion
-           ├─ /todoist  → todoist MCP (X-API-Key, ENABLE_TODOIST)
            ├─ /viz/     → viz dashboard (proxy secret, optional browser Access assertion, ENABLE_VIZ)
            ├─ /health   → liveness (no auth)
            └─ /ready    → Qdrant + embedding readiness (no auth, not routed by Traefik)
 ```
 
-Single Go process serves all routes on one port via Chi router. `/memory` accepts API-key and optional generic OAuth auth. `/memory/oauth` is a separate, optional Cloudflare Access route with a stateless MCP transport; it never selects the stored owner from request headers, cookies, or tool arguments. Optional `/todoist` is API-key-only. `/viz` requires the application-verified proxy secret and can also require a browser-specific signed Access assertion. The application verifies signed identity claims instead of trusting identity headers.
+Single Go process serves all routes on one port via Chi router. `/memory` accepts API-key and optional generic OAuth auth. `/memory/oauth` is a separate, optional Cloudflare Access route with a stateless MCP transport; it never selects the stored owner from request headers, cookies, or tool arguments. `/viz` requires the application-verified proxy secret and can also require a browser-specific signed Access assertion. The application verifies signed identity claims instead of trusting identity headers.
 
-Todoist, viz, and RAG are toggled by `ENABLE_TODOIST` / `ENABLE_VIZ` / `ENABLE_RAG` env vars. Disabled features do not require their secrets or register their routes. Todoist requires both `TODOIST_TOKEN` and `API_KEY` only when enabled. Viz requires Traefik to overwrite `X-Personal-Memory-Proxy-Secret` with `VIZ_PROXY_SECRET` after successful ForwardAuth. Backup runs as a goroutine.
+Viz and RAG are toggled by `ENABLE_VIZ` / `ENABLE_RAG` env vars. Disabled features do not require their secrets or register their routes. Viz requires Traefik to overwrite `X-Personal-Memory-Proxy-Secret` with `VIZ_PROXY_SECRET` after successful ForwardAuth. Backup runs as a goroutine.
 
 ### Qdrant collections
 
@@ -71,9 +70,6 @@ internal/
     server.go              — MCP tools: search_documents, reindex_documents
   eval/                    — versioned fixture/live evaluation, cohort gates, reports, materialization
   retrieval/               — evaluator-only lexical scoring and hybrid RRF fusion
-  todoist/
-    client.go              — Todoist REST API v1 client
-    server.go              — 7 MCP tools
   viz/
     handler.go             — Chi subrouter: /{tab}, /api/facts, /api/graph, /api/duplicates, /api/documents, /assets/*
     similarity.go          — cosine similarity
@@ -100,9 +96,6 @@ integrationbundle/         — embedded manifest/policy/templates, validated ren
 - `get_stats()` — counts, namespace/tag breakdown, most recalled
 - `list_tags(namespace?)` — all tags with counts
 - `export_facts(namespace?)` — export as JSON
-
-### Todoist
-- `get_projects`, `get_labels`, `get_tasks`, `create_task`, `update_task`, `complete_task`, `delete_task`
 
 ### RAG (when `ENABLE_RAG=true`, registered on the `/memory` MCP endpoint)
 - `search_documents(query, limit?, mode?)` — hierarchical search by default: top folders first, then chunks inside those folders, with flat fallback. `mode="flat"` forces a single-collection vector search. `mode="hybrid"` fuses vector and BM25 word rankings and works only when the RAG binding sets `search_mode: "hybrid"`; the configured mode applies when `mode` is omitted.
@@ -144,7 +137,7 @@ The Qdrant client unmarshals `id` into `interface{}` and converts to string with
 
 | Variable | Default | Description |
 |---|---|---|
-| `API_KEY` | — | Shared secret for `X-API-Key`. Required unless OAuth secures `/memory`; also required whenever Todoist is enabled. Empty auth fails startup by default. |
+| `API_KEY` | — | Shared secret for `X-API-Key`. Required unless OAuth secures `/memory`. Empty auth fails startup by default. |
 | `ALLOW_INSECURE_AUTH` | `false` | Explicit isolated-development escape hatch for running without API-key/OAuth auth (and viz without a proxy secret). Never enable in production. |
 | `MEMORY_USER` | `claude` | Username stored in fact metadata |
 | `MEMORY_DOMAIN` | required | Domain — MCP at `mcp.<domain>` (used by Traefik labels in deploy) |
@@ -157,9 +150,7 @@ The Qdrant client unmarshals `id` into `interface{}` and converts to string with
 | `EMBED_PROFILES_FILE` | unset | Optional JSON backend profiles and memory/RAG collection bindings; use the same file in the server and standalone indexer. Only active profiles read keys or probe services. |
 | `EMBED_INPUT_PROFILE` | `legacy-raw-v1` | Legacy TEI configuration accepts only this profile; opt-in backend profiles select their own purpose-aware input profiles. |
 | `ADOPT_EXISTING_EMBEDDING_IDENTITY` | `false` | One-start binding for verified legacy collections without identity metadata; never overrides mismatch |
-| `ENABLE_TODOIST` | `false` | Enable Todoist MCP server |
 | `ENABLE_VIZ` | `false` | Enable visualization dashboard |
-| `TODOIST_TOKEN` | — | Todoist API token (only when `ENABLE_TODOIST=true`) |
 | `VIZ_PROXY_SECRET` | — | Required only when `ENABLE_VIZ=true`; Traefik overwrites the trusted proxy header after ForwardAuth. |
 | `ENABLE_ACCESS_MCP` | `false` | Enables `/memory/oauth` with a separately authenticated stateless transport. Requires shared Access issuer/JWKS/email settings and `ACCESS_MCP_AUDIENCE`. |
 | `ENABLE_ACCESS_VIZ` | `false` | Adds browser Access JWT verification to Viz. Requires `ENABLE_VIZ=true`, `VIZ_PROXY_SECRET`, shared Access settings, and a distinct `ACCESS_VIZ_AUDIENCE`. |
@@ -262,12 +253,6 @@ Never hardcode credentials. Use `.env` file (excluded from git).
 - RAG binding `merge_short_chunks` joins chunks with fewer than 20 letters/digits outside headings to a neighbour. It changes the chunk layout, so enabling it re-embeds every document
 - `search_documents` accepts only `mode=hierarchical|flat|hybrid`, caps integer `limit` at 100, and returns paths relative to `RAG_DOCUMENTS_DIR`
 
-### todoist/server.go
-- Thin wrapper over Todoist REST API v1 (`https://api.todoist.com/api/v1`)
-- `TODOIST_TOKEN` is read from env at startup — never passed by the client
-- The route and client are created only when `ENABLE_TODOIST=true`; disabled Todoist requires neither token nor Todoist-specific route
-- Stateless — no caching, no local storage
-
 ### viz/handler.go
 - Chi subrouter with JSON APIs (`/api/facts`, `/api/graph`, `/api/duplicates`, `/api/documents`), asset server (`/assets/*`), and a shell handler for `/` + `/{tab}` — all tab paths return the same HTML (SPA with History API routing on the client)
 - `static/` subtree is embedded via `//go:embed all:static`; `shell.html` is composed with view fragments at handler construction time, cached as `composedHTML`
@@ -278,10 +263,10 @@ Never hardcode credentials. Use `.env` file (excluded from git).
 ### cmd/server/main.go
 - Chi router with logger + recoverer middleware
 - Public: `/health` (liveness) and `/ready` (cached dependency readiness), no auth
-- `chi.Group` applies API-key/OAuth auth to `/memory`; the optional `/todoist` group is API-key-only
+- `chi.Group` applies API-key/OAuth auth to `/memory`
 - `/viz` uses app-level proxy-secret middleware in addition to Traefik/Authentik; `/health` remains public
 - `signal.NotifyContext` for graceful shutdown; backup goroutine respects context
-- Single `StreamableHTTPServer` per MCP server (memory, todoist)
+- Single `StreamableHTTPServer` per MCP server
 
 ## Build & Deploy
 

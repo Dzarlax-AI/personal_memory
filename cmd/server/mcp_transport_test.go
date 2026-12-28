@@ -20,7 +20,7 @@ import (
 
 const modernProtocol = "2026-07-28"
 
-// newTransportFixture wires the three MCP routes the way main does.
+// newTransportFixture wires the MCP routes the way main does.
 func newTransportFixture(t *testing.T) string {
 	t.Helper()
 	ts, _ := startTransportFixture(t, server.NewMCPServer("fixture", "1", server.WithToolCapabilities(true)))
@@ -35,12 +35,11 @@ func startTransportFixture(t *testing.T, srv *server.MCPServer) (*httptest.Serve
 	})
 	apiKey := middleware.APIKeyAuth("key")
 	limit := middleware.RequestBodyLimit(mcpRequestBodyLimit)
-	transports := []*mcpTransport{newMCPTransport(srv, true), newMCPTransport(srv, true, server.WithStateLess(true)), newMCPTransport(srv, true)}
+	transports := []*mcpTransport{newMCPTransport(srv, true), newMCPTransport(srv, true, server.WithStateLess(true))}
 	native := limit(apiKey(mcpEndpointHandler(transports[0])))
 	access := limit(accessauth.MCPAuth(accessFixtureVerifier{}, "mcp-audience", transports[1]))
 	r := chi.NewRouter()
 	registerMemoryRoutes(r, memoryRouteHandler(native, http.NotFoundHandler(), access, true))
-	r.Handle("/todoist", apiKey(limit(transports[2])))
 	return httptest.NewServer(r), transports
 }
 
@@ -83,7 +82,7 @@ func modernRequest(method, params string) string {
 
 func TestModernClientsNeedNoSession(t *testing.T) {
 	base := newTransportFixture(t)
-	for _, path := range []string{"/memory", "/memory/oauth", "/todoist"} {
+	for _, path := range []string{"/memory", "/memory/oauth"} {
 		t.Run(path, func(t *testing.T) {
 			resp, body := postMCP(t, base+path, modernRequest("server/discover", ""), map[string]string{
 				"MCP-Protocol-Version": modernProtocol, "Mcp-Method": "server/discover",
@@ -117,7 +116,7 @@ func TestModernClientsNeedNoSession(t *testing.T) {
 
 func TestLegacyClientsKeepSessions(t *testing.T) {
 	base := newTransportFixture(t)
-	for _, path := range []string{"/memory", "/todoist"} {
+	for _, path := range []string{"/memory"} {
 		for _, version := range []string{"2025-03-26", "2025-11-25"} {
 			t.Run(path+" "+version, func(t *testing.T) {
 				resp, body := postMCP(t, base+path, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"`+version+`","capabilities":{},"clientInfo":{"name":"c","version":"1"}}}`, nil)
@@ -225,7 +224,6 @@ func TestCancellationCannotReachAnotherClient(t *testing.T) {
 		{"modern with a session header", "/memory", modernCall, modern, "/memory", modernCancel, withSession(modernNote, session), "finished"},
 		{"modern to Access", "/memory/oauth", modernCall, modern, "/memory", modernCancel, modernNote, "finished"},
 		{"Access to modern", "/memory", modernCall, modern, "/memory/oauth", legacyCancel, nil, "finished"},
-		{"todoist", "/todoist", modernCall, modern, "/todoist", modernCancel, modernNote, "finished"},
 		{"another session", "/memory", legacyCall, withSession(nil, session), "/memory", legacyCancel, withSession(nil, otherSession), "finished"},
 		{"own session with an older version in _meta", "/memory", legacyCall, withSession(nil, session), "/memory", `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1,"_meta":{"io.modelcontextprotocol/protocolVersion":"2025-11-25"}}}`, withSession(nil, session), "cancelled"},
 		{"own session", "/memory", legacyCall, withSession(nil, session), "/memory", legacyCancel, withSession(nil, session), "cancelled"},

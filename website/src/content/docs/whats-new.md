@@ -40,6 +40,14 @@ description: Unreleased context-correctness improvements and upgrade notes.
 - The inference key and the `state_dir` directory are no longer used. Delete them
   when you no longer need the run history.
 
+## Unreleased: built-in Todoist removed
+
+- The `/todoist` endpoint and its seven tools are removed. Connect a separate
+  Todoist MCP server instead. The endpoint was off by default.
+- `ENABLE_TODOIST` and `TODOIST_TOKEN` are ignored; the server logs a warning if
+  Todoist was enabled. Remove both from your configuration.
+- The client rule stays: tasks belong in Todoist, not in memory.
+
 ## Unreleased: hybrid document search
 
 - `search_documents` can combine meaning with exact words. Enable it with
