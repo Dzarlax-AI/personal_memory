@@ -57,6 +57,9 @@ type Config struct {
 	RelatedFactLow         float64
 	relatedFactLowSource   string
 	MutationMatchThreshold float64
+	// VerifyAfterDays maps a namespace to the days after which its facts need
+	// verification. Empty disables the feature.
+	VerifyAfterDays map[string]int
 
 	// Backup
 	BackupInterval time.Duration
@@ -122,6 +125,10 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 	mutationThreshold, err := envFloat("MUTATION_MATCH_THRESHOLD", 0.90)
+	if err != nil {
+		return nil, err
+	}
+	verifyAfterDays, err := parseVerifyAfterDays(os.Getenv("VERIFY_AFTER_DAYS"))
 	if err != nil {
 		return nil, err
 	}
@@ -193,6 +200,7 @@ func Load() (*Config, error) {
 		RelatedFactLow:         relatedFactLow,
 		relatedFactLowSource:   relatedFactLowSource,
 		MutationMatchThreshold: mutationThreshold,
+		VerifyAfterDays:        verifyAfterDays,
 
 		BackupInterval: backupInterval,
 		KeepSnapshots:  keepSnapshots,
@@ -692,6 +700,33 @@ func loadRelatedFactLow() (value float64, source, warning string, err error) {
 		return value, "CONTRADICTION_LOW", warning, nil
 	}
 	return 0.60, "RELATED_FACT_LOW", "", nil
+}
+
+const maxVerifyAfterDays = 3650
+
+// parseVerifyAfterDays reads "namespace=days" pairs separated by commas.
+func parseVerifyAfterDays(value string) (map[string]int, error) {
+	if strings.TrimSpace(value) == "" {
+		return nil, nil
+	}
+	result := make(map[string]int)
+	for _, pair := range strings.Split(value, ",") {
+		// The last "=" separates the days, because a namespace may contain one.
+		separator := strings.LastIndex(pair, "=")
+		if separator < 0 {
+			return nil, fmt.Errorf("VERIFY_AFTER_DAYS must list namespace=days pairs separated by commas")
+		}
+		namespace := strings.TrimSpace(pair[:separator])
+		days, err := strconv.Atoi(strings.TrimSpace(pair[separator+1:]))
+		if namespace == "" || err != nil || days < 1 || days > maxVerifyAfterDays {
+			return nil, fmt.Errorf("VERIFY_AFTER_DAYS needs a namespace and a whole number of days from 1 to %d in every pair", maxVerifyAfterDays)
+		}
+		if _, duplicate := result[namespace]; duplicate {
+			return nil, fmt.Errorf("VERIFY_AFTER_DAYS lists namespace %q more than once", namespace)
+		}
+		result[namespace] = days
+	}
+	return result, nil
 }
 
 func envInt(key string, def int) (int, error) {

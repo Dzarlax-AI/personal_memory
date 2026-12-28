@@ -36,7 +36,7 @@ separately connected Todoist instead of memory.
 | **Remember across sessions** | Store and retrieve facts with namespaces, tags, provenance, and expiry. |
 | **Keep current context clear** | Distinguish current, historical, superseded, and disputed facts; inspect history explicitly. |
 | **Search your documents** | Incrementally index Markdown/text files and search chunks directly or through folder summaries. |
-| **Clean up with your assistant** | `review_memory` lists similar, expired, unused, and ungrouped facts; the assistant proposes changes and applies the ones you confirm. |
+| **Clean up with your assistant** | `review_memory` lists similar, expired, unverified, unused, and ungrouped facts; the assistant proposes changes and applies the ones you confirm. |
 | **See what is stored** | Use the Memory, Quality, and Documents workspace, with graph and timeline views for exploration. |
 | **Choose your embedding backend** | Run TEI or llama.cpp locally, or explicitly select OpenAI or Google Gemini; facts and documents can use separate profiles. |
 | **Maintain your data** | Export facts, take Qdrant snapshots, and use explicit maintenance and migration workflows. |

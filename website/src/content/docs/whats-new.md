@@ -3,6 +3,21 @@ title: What's new
 description: Unreleased context-correctness improvements and upgrade notes.
 ---
 
+## Unreleased: fact verification
+
+- `VERIFY_AFTER_DAYS` sets, per namespace, after how many days a fact should be
+  checked again, for example `work=90,tech=180`. It is empty by default, which
+  turns the feature off.
+- `recall_facts` marks facts past that period with `needs_verification` and
+  `days_since_confirmed`. The mark does not change their order or visibility.
+  Permanent facts are never marked.
+- `review_memory` lists the same facts with `kind="unverified"`.
+- The new `verify_fact` tool records that a fact is still true. It changes only
+  `verified_at`.
+
+If your MCP gateway approves tools by schema, review `recall_facts` and
+`review_memory` again after upgrading.
+
 ## Unreleased: fact integrity
 
 - `update_fact` accepts `valid_until`: a date sets the expiry, an empty string

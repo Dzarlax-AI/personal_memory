@@ -63,6 +63,7 @@ mismatch. See the [configuration examples and migration procedure](https://githu
 | `RELATED_FACT_LOW` | `0.60` | Minimum related-fact cosine threshold; less than `DEDUP_THRESHOLD`. |
 | `CONTRADICTION_LOW` | none | Deprecated fallback for `RELATED_FACT_LOW`; the new variable wins when both are set. |
 | `MUTATION_MATCH_THRESHOLD` | `0.90` | Similarity-based mutation threshold. |
+| `VERIFY_AFTER_DAYS` | none | Days after which facts of a namespace need verification, as `namespace=days` pairs separated by commas, for example `work=90,tech=180`. Each value is 1 to 3650. Unlisted namespaces and permanent facts are never marked. |
 | `BACKUP_INTERVAL_HOURS` | `24` hours | Snapshot interval, counted from the newest existing snapshot; must be positive. |
 | `KEEP_SNAPSHOTS` | `7` | Snapshots retained; at least one. |
 
