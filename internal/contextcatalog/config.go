@@ -47,7 +47,7 @@ func LoadConfig(path string) (Config, error) {
 	if err != nil {
 		return Config{}, errors.New("cannot read project registration configuration")
 	}
-	var file configFile
+	file := configFile{SchemaVersion: 1} // existing files may omit it
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	var extra any

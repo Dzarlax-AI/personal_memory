@@ -24,6 +24,7 @@ func TestLoadConfig(t *testing.T) {
 		want Config
 	}{
 		"registration":  {`{"schema_version":1,"catalog_dir":"/c","registration":{"mode":"client_declared"}}`, Config{Enabled: true, CatalogDir: "/c"}},
+		"no version":    {`{"catalog_dir":"/c","registration":{"mode":"client_declared"}}`, Config{Enabled: true, CatalogDir: "/c"}},
 		"off":           {`{"schema_version":1,"catalog_dir":"/c","registration":{"mode":"off"}}`, Config{}},
 		"removed layer": {`{"schema_version":1,"catalog_dir":"/c","state_dir":"/s","registration":{"mode":"client_declared"},"maintenance":{"enabled":true,"profile":"p","interval_seconds":60},"write":{"mode":"shadow","provider":"decisions","profile":"p"},"read":{"mode":"on"},"profiles":{"p":{"model":"m"}},"egress":{"allowed_namespaces":["projects"]},"limits":{"daily_calls":1}}`, Config{Enabled: true, CatalogDir: "/c"}},
 	} {
