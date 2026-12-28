@@ -29,6 +29,9 @@ func TestVerificationOverdue(t *testing.T) {
 	}{
 		"past the period":            {map[string]any{"namespace": "work", "created_at": "2026-03-31T12:00:00Z"}, true, 91},
 		"exactly the period":         {map[string]any{"namespace": "work", "created_at": "2026-04-01T12:00:00Z"}, false, 90},
+		"half a day past the period": {map[string]any{"namespace": "work", "created_at": "2026-04-01T00:00:00Z"}, true, 90},
+		"expired":                    {map[string]any{"namespace": "work", "created_at": "2020-01-01T00:00:00Z", "valid_until": "2026-06-29"}, false, 0},
+		"last valid day":             {map[string]any{"namespace": "work", "created_at": "2026-03-31T12:00:00Z", "valid_until": "2026-06-30"}, true, 91},
 		"missing namespace":          {map[string]any{"created_at": "2026-01-01T00:00:00"}, true, 180},
 		"namespace without a period": {map[string]any{"namespace": "personal", "created_at": "2020-01-01T00:00:00Z"}, false, 0},
 		"permanent":                  {map[string]any{"namespace": "work", "permanent": true, "created_at": "2020-01-01T00:00:00Z"}, false, 0},
@@ -197,6 +200,41 @@ func TestVerifyFact(t *testing.T) {
 			test.payload["verified_at"] = set["verified_at"]
 			if view := lifecycleView("123", test.payload); !view.Valid || view.State != "current" {
 				t.Errorf("verified fact is not current: %+v", view)
+			}
+		})
+	}
+}
+
+func TestVerifyFactRechecksUnderLock(t *testing.T) {
+	for name, second := range map[string]map[string]any{
+		"historical":  {"text": "f", "namespace": "work", "lifecycle_state": "historical"},
+		"quarantined": {"text": "f", "namespace": "work", "maintenance_status": "quarantined"},
+		"moved":       {"text": "f", "namespace": "tech"},
+		"missing":     nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			reads := 0
+			qs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet {
+					t.Errorf("unexpected write %s", r.URL.Path)
+					return
+				}
+				reads++
+				payload := map[string]any{"text": "f", "namespace": "work"}
+				if reads > 1 {
+					payload = second
+				}
+				if payload == nil {
+					http.Error(w, `{"status":{"error":"Not found"}}`, http.StatusNotFound)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"result": map[string]any{"id": 123, "payload": payload}})
+			}))
+			defer qs.Close()
+			s := &Server{qdrant: qdrant.NewClient(qs.URL, "memory"), cache: NewCache(time.Minute)}
+			result, err := s.verifyFact(context.Background(), toolRequest(map[string]any{"point_id": "123"}))
+			if err != nil || !result.IsError || reads != 2 {
+				t.Fatalf("err = %v, result = %+v, reads = %d", err, result, reads)
 			}
 		})
 	}

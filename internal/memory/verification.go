@@ -30,21 +30,23 @@ func (s *Server) ConfigureVerification(daysByNamespace map[string]int) {
 
 // verificationOverdue returns the days since a fact was last changed or
 // verified, and whether that exceeds the period of its namespace. Permanent
-// facts are standing rules and are not tracked.
+// facts are standing rules and are not tracked. Expired facts need a new expiry
+// date first, so they are not tracked either.
 func (s *Server) verificationOverdue(payload map[string]interface{}, now time.Time) (int, bool) {
 	period, tracked := s.verifyAfterDays[NormalizeNamespace(stringFromPayload(payload["namespace"]))]
 	if !tracked {
 		return 0, false
 	}
-	if permanent, _ := payload["permanent"].(bool); permanent {
+	if permanent, _ := payload["permanent"].(bool); permanent || factExpiredAt(payload, now) {
 		return 0, false
 	}
 	confirmed := latestFactTime(payload, now, "created_at", "updated_at", "verified_at")
 	if confirmed.IsZero() {
 		return 0, false
 	}
-	days := int(now.Sub(confirmed) / (24 * time.Hour))
-	return days, days > period
+	const day = 24 * time.Hour
+	elapsed := now.Sub(confirmed)
+	return int(elapsed / day), elapsed > time.Duration(period)*day
 }
 
 // latestFactTime returns the newest readable date among keys, or zero.
@@ -65,7 +67,7 @@ func (s *Server) unverifiedFacts(points []qdrant.ScrollPoint, now time.Time) []R
 	var items []ReviewItem
 	for _, point := range points {
 		days, overdue := s.verificationOverdue(point.Payload, now)
-		if !overdue || factExpiredAt(point.Payload, now) {
+		if !overdue {
 			continue
 		}
 		items = append(items, ReviewItem{Facts: []ReviewFact{reviewFact(point)}, DaysSinceConfirmed: days})
