@@ -84,6 +84,7 @@ integrationbundle/         — embedded manifest/policy/templates, validated ren
 - `store_fact(fact, tags?, primary_tag?, namespace?, permanent?, valid_until?, lifecycle_state?, ...)` — embed and save a fact; optional lifecycle inputs create a validated explicit target
 - `update_fact(old_query, new_fact, tags?, primary_tag?, lifecycle_state?, ...)` — find by similarity or exact ID, replace text, and preserve or explicitly replace lifecycle metadata
 - `set_fact_lifecycle(point_id, lifecycle_state, ...)` — replace validated lifecycle metadata by exact ID without re-embedding
+- `verify_fact(point_id)` — record that a valid, unexpired current fact was checked; changes only `verified_at`
 - `delete_fact(query, namespace?)` — find by similarity and delete
 - `forget_old(days?, namespace?, dry_run?)` — deprecated content-free maintenance preview; direct deletion is refused
 - `import_facts(facts)` — bulk import from JSON string
@@ -92,7 +93,7 @@ integrationbundle/         — embedded manifest/policy/templates, validated ren
 - `recall_facts(query, tags?, namespace?, limit?, lifecycle_mode?, as_of?)` — lifecycle-ranked semantic search; defaults to valid, non-expired current facts, supports `current`/`history`/`as_of`/`include_all`, and async-increments `recall_count`
 - `list_facts(tags?, namespace?)` — list all facts with metadata
 - `find_related(query, namespace?, limit?)` — lifecycle-ranked related facts with cosine scores; valid superseded facts remain eligible above the duplicate threshold
-- `review_memory(kind?, namespace?, days?, min_similarity?, limit?, offset?)` — read-only cleanup candidates among valid current facts: `similar` pairs, `expired`, `unused`, `ungrouped`; without `kind` returns counts
+- `review_memory(kind?, namespace?, days?, min_similarity?, limit?, offset?)` — read-only cleanup candidates among valid current facts: `similar` pairs, `expired`, `unverified`, `unused`, `ungrouped`; without `kind` returns counts
 - `get_stats()` — counts, namespace/tag breakdown, most recalled
 - `list_tags(namespace?)` — all tags with counts
 - `export_facts(namespace?)` — export as JSON
@@ -160,6 +161,7 @@ The Qdrant client unmarshals `id` into `interface{}` and converts to string with
 | `ACCESS_MCP_AUDIENCE` | — | Expected MCP application audience; it may be one member of the signed audience list. |
 | `ACCESS_VIZ_AUDIENCE` | — | Expected browser application audience; it must be present in the signed audience list. It must differ from the MCP audience when both are enabled. |
 | `CACHE_TTL` | `60` | Search cache TTL in seconds |
+| `VERIFY_AFTER_DAYS` | — | `namespace=days` pairs after which facts need verification, e.g. `work=90,tech=180`; empty disables the marks |
 | `DEDUP_THRESHOLD` | `0.97` | Cosine similarity for dedup |
 | `RELATED_FACT_LOW` | `0.60` | Minimum cosine similarity for related-fact candidates |
 | `CONTRADICTION_LOW` | — | Deprecated fallback for `RELATED_FACT_LOW` for one deprecation window; ignored when the new variable is set |
@@ -200,6 +202,7 @@ Never hardcode credentials. Use `.env` file (excluded from git).
 
 ### memory/review.go
 - `review_memory` never writes, embeds, calls a model, or counts recalls. The calling client judges the candidates and applies confirmed changes with the existing tools by `point_id`
+- `needs_verification` in recall and `kind=unverified` in review are computed on read from `VERIFY_AFTER_DAYS` (`internal/memory/verification.go`); they skip permanent facts and never change rank, visibility, or lifecycle state
 - `similar` compares stored vectors pairwise from the mutation-match threshold upwards. Above 3,000 unexpired facts it refuses instead of returning a partial comparison; counts then report `similar: null`
 
 ### contextcatalog/ and memory/project_registration.go

@@ -31,6 +31,7 @@ type Server struct {
 	dedupThreshold         float64
 	relatedFactLow         float64
 	mutationMatchThreshold float64
+	verifyAfterDays        map[string]int
 	factMutationMu         [mutationStripeCount]sync.Mutex
 	recallCounterMu        sync.Mutex
 	recallCounter          *recallCounter
@@ -230,7 +231,7 @@ func (s *Server) RegisterTools(srv *server.MCPServer) {
 	), s.storeFact)
 
 	srv.AddTool(mcp.NewTool("recall_facts",
-		mcp.WithDescription("Semantic search for facts with explicit lifecycle intent. lifecycle_mode defaults to current; history returns valid current and non-current context, as_of applies its date only as the expiry reference and does not infer historical intervals, and include_all returns every valid lifecycle state. Disputed facts are marked uncertain."),
+		mcp.WithDescription("Semantic search for facts with explicit lifecycle intent. lifecycle_mode defaults to current; history returns valid current and non-current context, as_of applies its date only as the expiry reference and does not infer historical intervals, and include_all returns every valid lifecycle state. Disputed facts are marked uncertain. needs_verification marks a fact not changed or verified for a long time: check it before relying on it, then call verify_fact if it is still true or update_fact if it changed; if you cannot check, say how old it is."),
 		mcp.WithOutputSchema[RecallFactsResult](),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithDestructiveHintAnnotation(false),
@@ -320,6 +321,7 @@ func (s *Server) RegisterTools(srv *server.MCPServer) {
 	), s.importFacts)
 
 	srv.AddTool(reviewMemoryTool(), s.reviewMemory)
+	srv.AddTool(verifyFactTool(), s.verifyFact)
 	srv.AddTool(mcp.NewTool("find_related",
 		mcp.WithDescription("Find lifecycle-ranked related candidates by cosine similarity. Blocking duplicate candidates are excluded, while valid superseded candidates remain inspectable at any qualifying score."),
 		mcp.WithOutputSchema[FindRelatedResult](),
@@ -764,6 +766,9 @@ type RecallFact struct {
 	Lifecycle     lifecycle.View                `json:"lifecycle"`
 	Decision      LifecyclePresentationDecision `json:"decision"`
 	ReasonCodes   []LifecycleReasonCode         `json:"reason_codes"`
+	// NeedsVerification is advisory: it changes neither rank nor visibility.
+	NeedsVerification  bool `json:"needs_verification,omitempty"`
+	DaysSinceConfirmed int  `json:"days_since_confirmed,omitempty"`
 }
 
 type RecallFactsResult struct {
@@ -1051,7 +1056,8 @@ func (s *Server) recallFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp
 	candidateWindowSaturated := len(results) == candidateLimit
 	results = activeSearchPoints(results)
 
-	candidates := presentLifecycleRecallCandidates(results, lifecycleOptions, time.Now())
+	now := time.Now()
+	candidates := presentLifecycleRecallCandidates(results, lifecycleOptions, now)
 	if len(candidates) > limit {
 		candidates = candidates[:limit]
 	}
@@ -1063,7 +1069,7 @@ func (s *Server) recallFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp
 	}
 	for _, candidate := range candidates {
 		point := candidate.point
-		result.Facts = append(result.Facts, RecallFact{
+		fact := RecallFact{
 			PointID:       point.ID,
 			Origin:        originPayload(point.Payload),
 			Subject:       subjectPayload(point.Payload),
@@ -1078,7 +1084,13 @@ func (s *Server) recallFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp
 			Lifecycle:     candidate.view,
 			Decision:      candidate.Decision,
 			ReasonCodes:   append([]LifecycleReasonCode{}, candidate.ReasonCodes...),
-		})
+		}
+		if candidate.view.State == lifecycle.Current {
+			if days, overdue := s.verificationOverdue(point.Payload, now); overdue {
+				fact.NeedsVerification, fact.DaysSinceConfirmed = true, days
+			}
+		}
+		result.Facts = append(result.Facts, fact)
 	}
 	result.Count = len(result.Facts)
 	if err := s.recordRecalls(ctx, &result); err != nil {
@@ -2106,6 +2118,9 @@ func formatRecallFactsResult(result RecallFactsResult) string {
 		tagsList := formatTagsList(fact.Tags)
 		primary := formatPrimaryTag(fact.PrimaryTag)
 		lifecycleSummary := formatRecallLifecycleView(fact.Lifecycle)
+		if fact.NeedsVerification {
+			lifecycleSummary += fmt.Sprintf(" [needs verification: %d days]", fact.DaysSinceConfirmed)
+		}
 		line := fmt.Sprintf("- [%.3f] %s%s ns:%s %s %s", fact.SemanticScore, tagsList, primary, fact.Namespace, lifecycleSummary, fact.Text)
 		if fact.RecallCount > 0 {
 			line = fmt.Sprintf("- [%.3f] %s%s ns:%s recalls:%d %s %s", fact.SemanticScore, tagsList, primary, fact.Namespace, fact.RecallCount, lifecycleSummary, fact.Text)

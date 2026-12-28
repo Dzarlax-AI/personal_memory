@@ -91,6 +91,7 @@ func main() {
 	// after srv.Shutdown has drained handlers.
 	memSrv.Start(context.Background())
 	memSrv.ConfigureRegistration(cfg.Registration)
+	memSrv.ConfigureVerification(cfg.VerifyAfterDays)
 
 	// Create MCP server for memory.
 	mcpMemory := server.NewMCPServer("personal-memory", "1.0.0",

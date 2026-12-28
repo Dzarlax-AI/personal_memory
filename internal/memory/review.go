@@ -15,10 +15,11 @@ import (
 )
 
 const (
-	reviewSimilar   = "similar"
-	reviewExpired   = "expired"
-	reviewUnused    = "unused"
-	reviewUngrouped = "ungrouped"
+	reviewSimilar    = "similar"
+	reviewExpired    = "expired"
+	reviewUnverified = "unverified"
+	reviewUnused     = "unused"
+	reviewUngrouped  = "ungrouped"
 
 	reviewDefaultLimit = 10
 	reviewMaxLimit     = 50
@@ -29,7 +30,7 @@ const (
 	maxReviewCompared = 3000
 )
 
-var reviewKinds = []string{reviewSimilar, reviewExpired, reviewUnused, reviewUngrouped}
+var reviewKinds = []string{reviewSimilar, reviewExpired, reviewUnverified, reviewUnused, reviewUngrouped}
 
 // ReviewFact is one fact offered for review.
 type ReviewFact struct {
@@ -43,6 +44,7 @@ type ReviewFact struct {
 	LastRecalledAt string   `json:"last_recalled_at,omitempty"`
 	RecallCount    int      `json:"recall_count"`
 	ValidUntil     string   `json:"valid_until,omitempty"`
+	VerifiedAt     string   `json:"verified_at,omitempty"`
 	Permanent      bool     `json:"permanent"`
 	Canonical      bool     `json:"canonical"`
 }
@@ -57,15 +59,19 @@ type ReviewItem struct {
 	// SuggestedPrimaryTags are tags of the fact that already group other facts
 	// in its namespace.
 	SuggestedPrimaryTags []string `json:"suggested_primary_tags,omitempty"`
+	// DaysSinceConfirmed is set for the unverified kind.
+	DaysSinceConfirmed int `json:"days_since_confirmed,omitempty"`
 }
 
 // ReviewCounts reports how many candidates each kind has. Similar is null when
-// there are too many facts to compare.
+// there are too many facts to compare, and Unverified when no verification
+// periods are configured.
 type ReviewCounts struct {
-	Similar   *int `json:"similar"`
-	Expired   int  `json:"expired"`
-	Unused    int  `json:"unused"`
-	Ungrouped int  `json:"ungrouped"`
+	Similar    *int `json:"similar"`
+	Expired    int  `json:"expired"`
+	Unverified *int `json:"unverified"`
+	Unused     int  `json:"unused"`
+	Ungrouped  int  `json:"ungrouped"`
 }
 
 // ReviewMemoryResult is the structured review_memory response.
@@ -89,13 +95,13 @@ type reviewOptions struct {
 
 func reviewMemoryTool() mcp.Tool {
 	return mcp.NewTool("review_memory",
-		mcp.WithDescription("List stored facts worth cleaning up. Read-only: it never changes facts and runs no AI model. Call it without kind for counts, then with a kind for details. Use it when the user asks to check, clean up or tidy memory. Judge each candidate by its text: similar facts can both be right, and unused facts can still matter. Propose the changes to the user and apply only the confirmed ones by point_id with update_fact, set_fact_lifecycle or delete_fact."),
+		mcp.WithDescription("List stored facts worth cleaning up. Read-only: it never changes facts and runs no AI model. Call it without kind for counts, then with a kind for details. Use it when the user asks to check, clean up or tidy memory. Judge each candidate by its text: similar facts can both be right, and unused facts can still matter. Propose the changes to the user and apply only the confirmed ones by point_id with update_fact, set_fact_lifecycle or delete_fact; for unverified facts that are still true, use verify_fact."),
 		mcp.WithOutputSchema[ReviewMemoryResult](),
 		mcp.WithReadOnlyHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(false),
 		mcp.WithIdempotentHintAnnotation(true),
 		mcp.WithOpenWorldHintAnnotation(false),
-		mcp.WithString("kind", mcp.Description("similar: pairs that may repeat or contradict each other; expired: past valid_until; unused: not permanent, not changed and not recalled for a long time; ungrouped: no primary_tag. Omit for counts only"), mcp.Enum(reviewKinds...)),
+		mcp.WithString("kind", mcp.Description("similar: pairs that may repeat or contradict each other; expired: past valid_until; unverified: not permanent and not changed or verified within the period the operator set for the namespace, most recalled first; unused: not permanent, not changed and not recalled for a long time; ungrouped: no primary_tag. Omit for counts only"), mcp.Enum(reviewKinds...)),
 		mcp.WithString("namespace", mcp.Description("Filter by namespace")),
 		mcp.WithNumber("days", mcp.Description("Age in days for unused (default 90)")),
 		mcp.WithNumber("min_similarity", mcp.Description("Lowest cosine similarity for similar pairs, above 0 and at most 1 (default: the server's threshold for recognising the same fact)")),
@@ -150,6 +156,9 @@ func (s *Server) reviewMemory(ctx context.Context, req mcp.CallToolRequest) (*mc
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("scroll failed: %v", err)), nil
 	}
+	if options.kind == reviewUnverified && len(s.verifyAfterDays) == 0 {
+		return mcp.NewToolResultError("verification periods are not configured; the operator sets them with VERIFY_AFTER_DAYS"), nil
+	}
 	points = reviewablePoints(points)
 	now := time.Now().UTC()
 	result := ReviewMemoryResult{Kind: options.kind, Reviewed: len(points), Items: []ReviewItem{}}
@@ -189,6 +198,8 @@ func (s *Server) reviewMemory(ctx context.Context, req mcp.CallToolRequest) (*mc
 	case reviewSimilar:
 	case reviewExpired:
 		items = expiredFacts(points, now)
+	case reviewUnverified:
+		items = s.unverifiedFacts(points, now)
 	case reviewUnused:
 		items = unusedFacts(points, now, options.days)
 	case reviewUngrouped:
@@ -198,6 +209,10 @@ func (s *Server) reviewMemory(ctx context.Context, req mcp.CallToolRequest) (*mc
 			Expired:   len(expiredFacts(points, now)),
 			Unused:    len(unusedFacts(points, now, options.days)),
 			Ungrouped: len(ungroupedFacts(points, now)),
+		}
+		if len(s.verifyAfterDays) > 0 {
+			unverified := len(s.unverifiedFacts(points, now))
+			counts.Unverified = &unverified
 		}
 		if compared {
 			counts.Similar = &similar
@@ -330,12 +345,7 @@ func unusedFacts(points []qdrant.ScrollPoint, now time.Time, days int) []ReviewI
 		if fact.Permanent || factExpiredAt(point.Payload, now) {
 			continue
 		}
-		var used time.Time
-		for _, key := range []string{"created_at", "updated_at", "verified_at", "last_recalled_at"} {
-			if at, ok := parseFactTime(relatedCandidateString(point.Payload, key)); ok && at.After(used) {
-				used = at
-			}
-		}
+		used := latestFactTime(point.Payload, now, "created_at", "updated_at", "verified_at", "last_recalled_at")
 		if used.IsZero() || used.After(cutoff) {
 			continue
 		}
@@ -398,6 +408,7 @@ func reviewFact(point qdrant.ScrollPoint) ReviewFact {
 		UpdatedAt:      relatedCandidateString(point.Payload, "updated_at"),
 		LastRecalledAt: relatedCandidateString(point.Payload, "last_recalled_at"),
 		ValidUntil:     relatedCandidateString(point.Payload, "valid_until"),
+		VerifiedAt:     relatedCandidateString(point.Payload, "verified_at"),
 		Canonical:      lifecycleView(point.ID, point.Payload).Canonical,
 	}
 	fact.Permanent, _ = point.Payload["permanent"].(bool)
@@ -410,11 +421,15 @@ func reviewFact(point qdrant.ScrollPoint) ReviewFact {
 func formatReviewResult(result ReviewMemoryResult) string {
 	var b strings.Builder
 	if result.Counts != nil {
+		unverified := "not configured"
+		if result.Counts.Unverified != nil {
+			unverified = fmt.Sprint(*result.Counts.Unverified)
+		}
 		similar := "not compared"
 		if result.Counts.Similar != nil {
 			similar = fmt.Sprint(*result.Counts.Similar)
 		}
-		fmt.Fprintf(&b, "reviewed facts: %d\nsimilar pairs: %s\nexpired: %d\nunused: %d\nungrouped: %d", result.Reviewed, similar, result.Counts.Expired, result.Counts.Unused, result.Counts.Ungrouped)
+		fmt.Fprintf(&b, "reviewed facts: %d\nsimilar pairs: %s\nexpired: %d\nunverified: %s\nunused: %d\nungrouped: %d", result.Reviewed, similar, result.Counts.Expired, unverified, result.Counts.Unused, result.Counts.Ungrouped)
 		if result.Note != "" {
 			b.WriteString("\n" + result.Note)
 		}
@@ -432,12 +447,15 @@ func formatReviewResult(result ReviewMemoryResult) string {
 		if item.DifferentNumbers {
 			b.WriteString(" (numbers differ)")
 		}
+		if item.DaysSinceConfirmed > 0 {
+			fmt.Fprintf(&b, " not confirmed for %d days", item.DaysSinceConfirmed)
+		}
 		if len(item.SuggestedPrimaryTags) > 0 {
 			fmt.Fprintf(&b, " suggested primary_tag: %s", strings.Join(item.SuggestedPrimaryTags, ", "))
 		}
 		for _, fact := range item.Facts {
 			fmt.Fprintf(&b, "\n- id:%s ns:%s %s%s created:%s recalls:%d", fact.PointID, fact.Namespace, formatTagsList(fact.Tags), formatPrimaryTag(fact.PrimaryTag), fact.CreatedAt, fact.RecallCount)
-			for _, extra := range []struct{ name, value string }{{"updated", fact.UpdatedAt}, {"last_recalled", fact.LastRecalledAt}, {"valid_until", fact.ValidUntil}} {
+			for _, extra := range []struct{ name, value string }{{"updated", fact.UpdatedAt}, {"verified", fact.VerifiedAt}, {"last_recalled", fact.LastRecalledAt}, {"valid_until", fact.ValidUntil}} {
 				if extra.value != "" {
 					fmt.Fprintf(&b, " %s:%s", extra.name, extra.value)
 				}

@@ -2,7 +2,7 @@
 title: MCP tools
 ---
 
-Memory writes: `store_fact`, `update_fact`, `set_fact_lifecycle`, `delete_fact`, `forget_old`, and `import_facts`.
+Memory writes: `store_fact`, `update_fact`, `set_fact_lifecycle`, `verify_fact`, `delete_fact`, `forget_old`, and `import_facts`.
 
 Memory reads: `recall_facts`, `list_facts`, `find_related`, `review_memory`, `get_stats`, `list_tags`, and `export_facts`.
 
@@ -64,7 +64,8 @@ Call it without `kind` for counts, then with one of these kinds:
 | --- | --- |
 | `similar` | Pairs with close meaning, most similar first. `different_numbers` marks pairs whose versions, dates, or amounts differ. |
 | `expired` | Past `valid_until`. Recall already hides them. |
-| `unused` | Not permanent, and neither changed nor recalled for `days` (90 by default), longest unused first. |
+| `unverified` | Not permanent, and neither changed nor verified within the period set for the namespace, most recalled first. Requires `VERIFY_AFTER_DAYS`. |
+| `unused` | Not permanent, and neither changed nor recalled for `days` (90 by default), longest unused first. Dates more than one day in the future are ignored. |
 | `ungrouped` | No `primary_tag`. `suggested_primary_tags` lists the fact's tags that already group other facts in the same namespace. |
 
 A candidate is not necessarily wrong. Similar facts can both be correct, and an
@@ -75,6 +76,28 @@ a pair you chose to keep appears again.
 configured `mutation` threshold. Results are paged with `limit` (10 by default,
 at most 50) and `offset`. The comparison covers at most 3,000 unexpired facts;
 set `namespace` in a larger memory.
+
+## Fact verification
+
+An old fact is not necessarily wrong, but it may be out of date. When the operator
+sets `VERIFY_AFTER_DAYS`, `recall_facts` adds two fields to a current fact that was
+neither changed nor verified within the period of its namespace:
+
+- `needs_verification`: always `true` when present;
+- `days_since_confirmed`: days since the latest of `created_at`, `updated_at`, and
+  `verified_at`.
+
+Facts in other namespaces and permanent facts are never marked. The mark is a hint:
+it does not change rank, visibility, or the stored fact.
+
+After checking a marked fact against its source:
+
+- if it is still true, call `verify_fact` with its `point_id`;
+- if it changed, call `update_fact`;
+- if you cannot check it, tell the user how old it is.
+
+`verify_fact` changes only `verified_at` and accepts only valid, unexpired current
+facts. The server cannot know whether the fact was really checked.
 
 ## Document search contract
 
