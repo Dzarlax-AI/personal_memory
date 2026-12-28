@@ -26,6 +26,20 @@ description: Unreleased context-correctness improvements and upgrade notes.
   ungrouped facts. Ask your assistant to check your memory; it proposes changes
   and applies the ones you confirm. No AI model runs on the server.
 
+## Unreleased: server-side AI removed
+
+- Periodic catalog maintenance, write classification, recall ranking, the
+  `get_write_recommendation` tool, the AI Updates dashboard tab, and the
+  `ai-maintenance` command are removed. They were experimental and off by default.
+  Use `review_memory` with your assistant instead.
+- Facts, their tags, and the project catalog do not change. Project registration
+  keeps working with an existing `MEMORY_AI_CONFIG_FILE`; the server ignores the AI
+  settings in it and logs a warning if any were enabled.
+- `allow_ai_processing` and `project_context_id` are no longer advertised. Clients
+  that still send them get the same results as without them.
+- The inference key and the `state_dir` directory are no longer used. Delete them
+  when you no longer need the run history.
+
 ## Unreleased: hybrid document search
 
 - `search_documents` can combine meaning with exact words. Enable it with
@@ -114,43 +128,30 @@ still cannot authorize Viz. Its proxy-secret and CSRF checks remain required.
 See the [Access migration guide](../operations/cloudflare-access/) for
 configuration, validation, and rollback.
 
-## Unreleased: optional AI memory layer
-
-Three independent capabilities are available as opt-in experiments: periodic
-maintenance, write-time project classification, and read-time fact selection.
-All remain disabled when `MEMORY_AI_CONFIG_FILE` is absent. Write/read judgment
-can use Decisions or Jev; maintenance uses an operator-selected compatible model.
-Enabling one capability does not enable the others. Shadow mode sends allowed
-payloads to the configured provider and needs the same egress policy as on mode.
+## Unreleased: project registration
 
 ### Automatic project context
 
 An updated MCP client can call `ensure_project` using bounded repository evidence
-before its first project-related memory operation. Registration is independent
-of inference credentials. It is explicit, idempotent and opt-in; hooks never
+before its first project-related memory operation. Registration
+is explicit, idempotent and opt-in; hooks never
 register projects or store facts automatically. Ambiguous identities and changed
 summaries remain proposals rather than silently replacing an accepted identity.
 
 ### Facts without a project
 
 Personal life facts and cross-project technical preferences need no project
-catalog or model. Clients choose an explicit namespace from the assertion.
+catalog. Clients choose an explicit namespace from the assertion.
 Optional `subject_scope` and `subject_context` describe what a fact concerns.
-Recording origin is stored separately and is omitted from runtime write
-classification, including shadow mode. A repository origin never supplies proof
+Recording origin is stored separately. A repository origin never supplies proof
 of project membership.
 
 ### Upgrade and acceptance boundary
 
 Existing clients can continue ordinary writes without the new fields. There is
-no automatic migration, fact regrouping or inference activation. Deploying the
+no automatic migration or fact regrouping. Deploying the
 server does not install updated client instructions: integration bundle 0.2.0
 must be installed or updated separately at the operator's explicit client root.
 For ChatGPT, the official UI/admin step remains necessary.
 
-Maintenance defaults to review proposals. Automatic fact regrouping is not a
-background maintenance action. Write/read on modes require their own quality
-acceptance before operational use; the small exploratory routing results do not
-establish production accuracy. See the [optional AI operator guide](../operations/optional-ai/)
-and [integration bundle guide](../integration-bundle/guide/) for configuration,
-egress, budgets and installation behavior.
+See the [integration bundle guide](../integration-bundle/guide/) for installation.

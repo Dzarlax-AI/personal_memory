@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Dzarlax-AI/personal-memory/internal/aipolicy"
+	"github.com/Dzarlax-AI/personal-memory/internal/contextcatalog"
 	"github.com/Dzarlax-AI/personal-memory/internal/embeddings"
 	"github.com/Dzarlax-AI/personal-memory/internal/qdrant"
 )
@@ -25,7 +25,7 @@ const (
 var immutableModelRevisionPattern = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
 
 type Config struct {
-	AI aipolicy.Config
+	Registration contextcatalog.Config
 
 	// Server
 	Port              string
@@ -226,7 +226,7 @@ func Load() (*Config, error) {
 	if err := cfg.loadEmbeddingProfiles(); err != nil {
 		return nil, err
 	}
-	cfg.AI, err = aipolicy.Load(os.Getenv("MEMORY_AI_CONFIG_FILE"))
+	cfg.Registration, err = contextcatalog.LoadConfig(os.Getenv("MEMORY_AI_CONFIG_FILE"))
 	if err != nil {
 		return nil, err
 	}

@@ -717,7 +717,7 @@ func unsetTestEnv(t *testing.T, key string) {
 	})
 }
 
-func TestLoadRegistryOnlyConfigNeedsNoInferenceStateOrProfiles(t *testing.T) {
+func TestLoadProjectRegistrationConfig(t *testing.T) {
 	setSecureTestEnv(t)
 	path := t.TempDir() + "/registry-config.json"
 	if err := os.WriteFile(path, []byte(`{"schema_version":1,"registration":{"mode":"client_declared"},"catalog_dir":"catalog-only"}`), 0600); err != nil {
@@ -728,7 +728,7 @@ func TestLoadRegistryOnlyConfigNeedsNoInferenceStateOrProfiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.AI.Registration.Active() || cfg.AI.Active() || cfg.AI.StateDir != "" || len(cfg.AI.Profiles) != 0 {
-		t.Fatalf("registry config coupled inference %#v", cfg.AI)
+	if !cfg.Registration.Enabled || cfg.Registration.CatalogDir != "catalog-only" {
+		t.Fatalf("registration config = %#v", cfg.Registration)
 	}
 }

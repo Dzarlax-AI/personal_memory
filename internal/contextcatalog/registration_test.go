@@ -13,7 +13,7 @@ func registrationInput() RegistrationInput {
 	return RegistrationInput{ProjectKey: "repo:personal-memory", Namespace: "projects", Name: "Personal Memory", Tag: "personal-memory", Summary: "Semantic memory service.", Evidence: []Evidence{{Kind: "client_readme", Text: "Self-hosted semantic memory and Todoist integration."}}}
 }
 
-func TestEnsureProjectCreatesDeclaredAndResolvesOwnerScoped(t *testing.T) {
+func TestEnsureProjectCreatesDeclaredForOwner(t *testing.T) {
 	dir := filepath.Join(canonicalTempDir(t), "registry")
 	in := registrationInput()
 	created, err := EnsureProject(dir, "owner-a", in)
@@ -23,15 +23,13 @@ func TestEnsureProjectCreatesDeclaredAndResolvesOwnerScoped(t *testing.T) {
 	if created.Status != "created" || created.ProjectID != scopedProjectID("owner-a", "projects", in.ProjectKey) || created.CatalogHash == "" {
 		t.Fatalf("unexpected create result: %#v", created)
 	}
-	e, hash, err := ResolveProject(dir, "owner-a", created.ProjectID)
-	if err != nil {
-		t.Fatal(err)
+	snapshot, hash, err := LoadActive(dir)
+	if err != nil || len(snapshot.Entries) != 1 {
+		t.Fatalf("active catalog = %#v, %v", snapshot, err)
 	}
-	if hash != created.CatalogHash || e.ReviewStatus != "declared" || !Eligible(e) || e.Owner != "owner-a" {
+	e := snapshot.Entries[0]
+	if hash != created.CatalogHash || e.ReviewStatus != "declared" || !Eligible(e) || e.Owner != "owner-a" || e.ProjectID != created.ProjectID {
 		t.Fatalf("unexpected resolved entry/hash: %#v %s", e, hash)
-	}
-	if _, _, err := ResolveProject(dir, "owner-b", created.ProjectID); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("cross-owner resolve = %v", err)
 	}
 	existing, err := EnsureProject(dir, "owner-a", in)
 	if err != nil || existing.Status != "existing" || existing.CatalogHash != created.CatalogHash {
@@ -138,8 +136,12 @@ func TestEnsureProjectBindsExactConsistentLegacyTag(t *testing.T) {
 	if err != nil || bound.Status != "existing" || bound.CatalogHash == hash {
 		t.Fatalf("legacy bind=%#v err=%v", bound, err)
 	}
-	e, _, err := ResolveProject(dir, "owner-a", bound.ProjectID)
-	if err != nil || e.ReviewStatus != "approved" || e.DescriptionSource != "client_declared" {
+	snapshot, _, err := LoadActive(dir)
+	if err != nil || len(snapshot.Entries) != 1 {
+		t.Fatalf("active catalog = %#v, %v", snapshot, err)
+	}
+	e := snapshot.Entries[0]
+	if e.ProjectID != bound.ProjectID || e.ReviewStatus != "approved" || e.DescriptionSource != "client_declared" {
 		t.Fatalf("bound entry=%#v err=%v", e, err)
 	}
 }

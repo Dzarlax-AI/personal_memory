@@ -139,26 +139,6 @@ func publishRegistration(dir string, s Snapshot, parent string, result Registrat
 	return result, nil
 }
 
-// ResolveProject resolves only eligible entries owned by owner.
-func ResolveProject(dir, owner, projectID string) (Entry, string, error) {
-	if strings.TrimSpace(owner) == "" || len(owner) > 128 {
-		return Entry{}, "", errors.New("owner is invalid")
-	}
-	if !sha256Pattern.MatchString(projectID) {
-		return Entry{}, "", errors.New("project id is invalid")
-	}
-	s, hash, err := LoadActive(dir)
-	if err != nil {
-		return Entry{}, "", err
-	}
-	for _, e := range s.Entries {
-		if e.ProjectID == projectID && e.Owner == owner && e.Namespace == "projects" && Eligible(e) {
-			return cloneEntry(e), hash, nil
-		}
-	}
-	return Entry{}, hash, ErrNotFound
-}
-
 func validateRegistration(owner string, in RegistrationInput) error {
 	if strings.TrimSpace(owner) == "" || len(owner) > 128 {
 		return errors.New("owner is invalid")
@@ -258,19 +238,6 @@ func cloneEvidence(in []Evidence) []Evidence {
 	}
 	return append([]Evidence{}, in...)
 }
-func cloneEntry(e Entry) Entry {
-	e.ClientEvidence = cloneEvidence(e.ClientEvidence)
-	e.Aliases = cloneStrings(e.Aliases)
-	e.OwnedComponents = cloneStrings(e.OwnedComponents)
-	e.Boundaries = cloneStrings(e.Boundaries)
-	e.Uses = cloneStrings(e.Uses)
-	e.SharedWith = cloneStrings(e.SharedWith)
-	e.PositiveExamples = cloneStrings(e.PositiveExamples)
-	e.NegativeExamples = cloneStrings(e.NegativeExamples)
-	e.EvidenceRefs = cloneStrings(e.EvidenceRefs)
-	return e
-}
-
 func saveProposal(dir string, p updateProposal) error {
 	encoded, err := json.Marshal(p)
 	if err != nil {

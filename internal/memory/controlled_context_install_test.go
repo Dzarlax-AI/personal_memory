@@ -16,12 +16,10 @@ import (
 // TestControlledContextEmptyInstallProtocol exercises a fresh private registry
 // over MCP HTTP. Qdrant and embedding backends are isolated HTTP fakes.
 func TestControlledContextEmptyInstallProtocol(t *testing.T) {
-	backend := &aiTestBackend{}
-	s := newAIServer(t, backend)
+	backend := &factBackend{}
+	s := newFactServer(t, backend)
 	cfg := registryTestConfig(t)
-	if err := s.ConfigureAI(context.Background(), cfg); err != nil {
-		t.Fatal(err)
-	}
+	s.ConfigureRegistration(cfg)
 	if _, err := os.Stat(cfg.CatalogDir); !os.IsNotExist(err) {
 		t.Fatal("registry is not initially absent")
 	}
@@ -65,7 +63,7 @@ func TestControlledContextEmptyInstallProtocol(t *testing.T) {
 			t.Fatal(e)
 		}
 		var got StoreFactResult
-		if json.Unmarshal(raw, &got) != nil || !got.Stored || got.AI != nil {
+		if json.Unmarshal(raw, &got) != nil || !got.Stored {
 			t.Fatalf("baseline store %s", raw)
 		}
 		backend.mu.Lock()
@@ -120,5 +118,5 @@ func TestControlledContextEmptyInstallProtocol(t *testing.T) {
 	if err != nil || before != after {
 		t.Fatal("store changed project catalog")
 	}
-	t.Log("Fresh registry: legacy write succeeds; registration created/existing; writes with and without origin succeed; origin never becomes primary; no inference keys or providers.")
+	t.Log("Fresh registry: legacy write succeeds; registration created/existing; writes with and without origin succeed; origin never becomes primary.")
 }

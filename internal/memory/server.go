@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Dzarlax-AI/personal-memory/internal/contextcatalog"
 	"github.com/Dzarlax-AI/personal-memory/internal/embeddings"
 	"github.com/Dzarlax-AI/personal-memory/internal/memory/lifecycle"
 	"github.com/Dzarlax-AI/personal-memory/internal/memory/maintenance"
@@ -22,8 +23,7 @@ import (
 )
 
 type Server struct {
-	aiMu                   sync.RWMutex
-	ai                     *aiRuntime
+	registration           contextcatalog.Config
 	qdrant                 *qdrant.Client
 	embed                  embeddings.Embedder
 	cache                  *Cache
@@ -127,17 +127,13 @@ func (s *Server) Start(ctx context.Context) {
 
 // Shutdown stops accepting recall increments and drains queued work.
 func (s *Server) Shutdown(ctx context.Context) error {
-	aiErr := s.ShutdownAI(ctx)
 	s.recallCounterMu.Lock()
 	counter := s.recallCounter
 	s.recallCounterMu.Unlock()
 	if counter == nil {
-		return aiErr
+		return nil
 	}
-	if err := counter.stop(ctx); err != nil {
-		return err
-	}
-	return aiErr
+	return counter.stop(ctx)
 }
 
 func (s *Server) countRecalls(ctx context.Context, result *RecallFactsResult) error {
@@ -192,7 +188,6 @@ func NewServer(qc *qdrant.Client, ec embeddings.Embedder, cache *Cache, user str
 // RegisterTools registers all memory MCP tools on the given MCP server.
 func (s *Server) RegisterTools(srv *server.MCPServer) {
 	s.registerProjectTool(srv)
-	s.registerWriteRecommendationTool(srv)
 	srv.AddTool(mcp.NewTool("store_fact",
 		mcp.WithDescription("Store a fact in semantic memory. Cosine similarity identifies related candidates and prevents duplicate writes at the deduplication threshold; valid superseded facts remain related context and do not block storage."),
 		mcp.WithOutputSchema[StoreFactResult](),
@@ -201,7 +196,6 @@ func (s *Server) RegisterTools(srv *server.MCPServer) {
 		mcp.WithIdempotentHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(false),
 		mcp.WithString("fact", mcp.Description("The fact to store"), mcp.Required()),
-		mcp.WithBoolean("allow_ai_processing", mcp.Description("Optional per-request permission for write classification of this assertion and subject context under operator policy; required when write admission is client_opt_in. Does not authorize read inference or maintenance.")),
 		mcp.WithString("tags", mcp.Description("Comma-separated semantic tags")),
 		mcp.WithString("primary_tag", mcp.Description("Single primary tag for overview grouping; must also be present in tags")),
 		mcp.WithString("source_project", mcp.Description("Declared origin project; separate from the subject primary_tag")),
@@ -232,7 +226,6 @@ func (s *Server) RegisterTools(srv *server.MCPServer) {
 		mcp.WithNumber("limit", mcp.Description("Max results (default 5)")),
 		mcp.WithString("lifecycle_mode", mcp.Description("Lifecycle intent: current (default), history, as_of, or include_all")),
 		mcp.WithString("as_of", mcp.Description("Exact YYYY-MM-DD expiry reference; valid only with lifecycle_mode=as_of")),
-		mcp.WithString("project_context_id", mcp.Description("Optional registered project ID; adds AI relevance context only, never a project or namespace filter")),
 	), s.recallFacts)
 
 	srv.AddTool(mcp.NewTool("update_fact",
@@ -683,7 +676,6 @@ func (s *Server) mutationTarget(ctx context.Context, args map[string]interface{}
 
 type StoreFactResult struct {
 	SubjectDecision string                 `json:"subject_decision,omitempty"`
-	AI              *AIOutcome             `json:"ai,omitempty"`
 	Status          string                 `json:"status"`
 	Stored          bool                   `json:"stored"`
 	PointID         string                 `json:"point_id,omitempty"`
@@ -720,7 +712,6 @@ type LifecycleMutationResult struct {
 
 type RecallFact struct {
 	Subject       *FactSubject                  `json:"subject,omitempty"`
-	AIRelevance   *float64                      `json:"ai_relevance,omitempty"`
 	Origin        *FactOrigin                   `json:"origin,omitempty"`
 	PointID       string                        `json:"point_id"`
 	Text          string                        `json:"text"`
@@ -737,7 +728,6 @@ type RecallFact struct {
 }
 
 type RecallFactsResult struct {
-	AI                       *AIOutcome          `json:"ai,omitempty"`
 	Count                    int                 `json:"count"`
 	LifecycleMode            RecallLifecycleMode `json:"lifecycle_mode"`
 	AsOf                     string              `json:"as_of,omitempty"`
@@ -763,12 +753,6 @@ func formatStoreFactResult(result StoreFactResult) string {
 	}
 	if result.Message != "" {
 		lines = append(lines, "message: "+result.Message)
-	}
-	if result.AI != nil {
-		lines = append(lines, "ai: "+result.AI.Status)
-		if result.AI.OperationRef != "" {
-			lines = append(lines, "ai_operation_ref: "+result.AI.OperationRef)
-		}
 	}
 	if result.SubjectDecision != "" {
 		lines = append(lines, "subject_decision: "+result.SubjectDecision)
@@ -839,14 +823,6 @@ func (s *Server) duplicatePreflight(ctx context.Context, vec []float32, namespac
 
 func (s *Server) storeFact(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	args := req.GetArguments()
-	allowAI := false
-	if raw, present := args["allow_ai_processing"]; present {
-		var ok bool
-		allowAI, ok = raw.(bool)
-		if !ok {
-			return mcp.NewToolResultError("allow_ai_processing must be a boolean"), nil
-		}
-	}
 	subject, subjectErr := subjectArguments(args)
 	if subjectErr != nil {
 		return mcp.NewToolResultError(subjectErr.Error()), nil
@@ -886,7 +862,6 @@ func (s *Server) storeFact(ctx context.Context, req mcp.CallToolRequest) (*mcp.C
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	aiDecision := s.aiClassify(ctx, fact, namespace, tags, primaryTag, origin, subject, allowAI)
 	vec, err := embeddings.Embed(ctx, s.embed, fact, embeddings.FactPassage)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("embedding failed: %v", err)), nil
@@ -933,24 +908,9 @@ func (s *Server) storeFact(ctx context.Context, req mcp.CallToolRequest) (*mcp.C
 			Duplicate:    duplicate,
 			RelatedFacts: relatedFacts,
 		}
-		if aiDecision != nil {
-			result.AI = aiDecision.outcome
-		}
 		return mcp.NewToolResultStructured(result, formatStoreFactResult(result)), nil
 	}
 
-	if aiDecision != nil && aiDecision.outcome.Status == "decided" {
-		release, guarded := s.guardAIWrite(ctx, aiDecision)
-		if guarded {
-			defer release()
-			if aiDecision.prepare(pointID) {
-				tags, primaryTag = aiDecision.after.Tags, aiDecision.after.Primary
-			}
-		} else {
-			aiDecision.outcome.Status = "catalog_changed"
-			aiDecision.after = aiDecision.before
-		}
-	}
 	if err := ctx.Err(); err != nil {
 		return mcp.NewToolResultError("store canceled"), nil
 	}
@@ -970,18 +930,6 @@ func (s *Server) storeFact(ctx context.Context, req mcp.CallToolRequest) (*mcp.C
 	}
 	if subject != nil {
 		payload["subject"] = subject
-	}
-	if aiDecision != nil && aiDecision.outcome.Mode == "shadow" {
-		// Private server-generated creation binding. Import never copies this
-		// marker, even if it appears in an exported or caller-supplied payload.
-		if generation, err := newAIRef(); err == nil {
-			payload["ai_shadow_generation"] = generation
-		} else {
-			aiDecision.outcome.Status = "unavailable"
-		}
-	}
-	if aiDecision != nil && aiDecision.outcome.OperationRef != "" {
-		payload["ai_grouping_ref"] = aiDecision.outcome.OperationRef
 	}
 	if validUntil != "" {
 		payload["valid_until"] = validUntil
@@ -1005,19 +953,12 @@ func (s *Server) storeFact(ctx context.Context, req mcp.CallToolRequest) (*mcp.C
 		return mcp.NewToolResultError(fmt.Sprintf("store failed: %v", err)), nil
 	}
 
-	if aiDecision != nil {
-		aiDecision.complete()
-		aiDecision.shadow(pointID, fact, namespace, origin, payload)
-	}
 	result := StoreFactResult{
 		SubjectDecision: subjectDecision(namespace, subject),
 		Status:          "stored",
 		Stored:          true,
 		PointID:         pointID,
 		RelatedFacts:    relatedFacts,
-	}
-	if aiDecision != nil {
-		result.AI = aiDecision.outcome
 	}
 	return mcp.NewToolResultStructured(result, formatStoreFactResult(result)), nil
 }
@@ -1035,9 +976,6 @@ func (s *Server) recallFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	if err := s.resolveRecallProject(args, &lifecycleOptions); err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
-	}
 	tags := tagsParam(args)
 	namespace := strParam(args, "namespace")
 	limit, err := intParam(args, "limit", 5)
@@ -1049,20 +987,14 @@ func (s *Server) recallFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp
 	}
 
 	cacheKey := recallFactsCacheKey(query, namespace, tags, limit, lifecycleOptions)
-	// AI-derived output is never cached: the complete dependency pool must be
-	// rechecked per operation. The disabled path retains its existing cache key.
-	var flight *recallFlight
-	if a := s.aiState(); a == nil || a.cfg.Read.Mode != "on" {
-		var cached RecallFactsResult
-		cached, flight, err = s.cache.AcquireRecall(ctx, cacheKey, func(result *RecallFactsResult) error { return s.countRecalls(ctx, result) })
-		if err != nil {
-			return mcp.NewToolResultError(fmt.Sprintf("record recall failed: %v", err)), nil
-		}
-		if flight == nil {
-			return mcp.NewToolResultStructured(cached, formatRecallFactsResult(cached)), nil
-		}
-		defer s.cache.FinishRecall(cacheKey, flight, nil)
+	cached, flight, err := s.cache.AcquireRecall(ctx, cacheKey, func(result *RecallFactsResult) error { return s.countRecalls(ctx, result) })
+	if err != nil {
+		return mcp.NewToolResultError(fmt.Sprintf("record recall failed: %v", err)), nil
 	}
+	if flight == nil {
+		return mcp.NewToolResultStructured(cached, formatRecallFactsResult(cached)), nil
+	}
+	defer s.cache.FinishRecall(cacheKey, flight, nil)
 
 	vec, err := embeddings.Embed(ctx, s.embed, query, embeddings.RetrievalQuery)
 	if err != nil {
@@ -1078,16 +1010,10 @@ func (s *Server) recallFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp
 	results = activeSearchPoints(results)
 
 	candidates := presentLifecycleRecallCandidates(results, lifecycleOptions, time.Now())
-	baselineCandidates := append([]lifecycleRecallCandidate{}, candidates...)
-	candidates, aiOutcome, aiErr := s.aiRerank(ctx, query, namespace, tags, lifecycleOptions, candidates)
-	if aiErr != nil {
-		return mcp.NewToolResultError("candidate freshness could not be verified"), nil
-	}
 	if len(candidates) > limit {
 		candidates = candidates[:limit]
 	}
 	result := RecallFactsResult{
-		AI:                       aiOutcome,
 		LifecycleMode:            lifecycleOptions.normalizedMode(),
 		AsOf:                     lifecycleOptions.AsOf,
 		CandidateWindowSaturated: candidateWindowSaturated,
@@ -1097,7 +1023,6 @@ func (s *Server) recallFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp
 		point := candidate.point
 		result.Facts = append(result.Facts, RecallFact{
 			PointID:       point.ID,
-			AIRelevance:   candidate.AIRelevance,
 			Origin:        originPayload(point.Payload),
 			Subject:       subjectPayload(point.Payload),
 			Text:          stringFromPayload(point.Payload["text"]),
@@ -1117,10 +1042,7 @@ func (s *Server) recallFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp
 	if err := s.countRecalls(ctx, &result); err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("record recall failed: %v", err)), nil
 	}
-	if flight != nil {
-		s.cache.FinishRecall(cacheKey, flight, &result)
-	}
-	s.aiShadowRead(query, lifecycleOptions, baselineCandidates)
+	s.cache.FinishRecall(cacheKey, flight, &result)
 	return mcp.NewToolResultStructured(result, formatRecallFactsResult(result)), nil
 }
 
@@ -1142,25 +1064,21 @@ func recallFactsCacheKey(query, namespace string, tags []string, limit int, opti
 		asOf = options.AsOf
 	}
 	identity := struct {
-		Version          string              `json:"version"`
-		Query            string              `json:"query"`
-		Namespace        string              `json:"namespace"`
-		Tags             []string            `json:"tags"`
-		Limit            int                 `json:"limit"`
-		LifecycleMode    RecallLifecycleMode `json:"lifecycle_mode"`
-		AsOf             string              `json:"as_of"`
-		ProjectContextID string              `json:"project_context_id,omitempty"`
-		CatalogHash      string              `json:"catalog_hash,omitempty"`
+		Version       string              `json:"version"`
+		Query         string              `json:"query"`
+		Namespace     string              `json:"namespace"`
+		Tags          []string            `json:"tags"`
+		Limit         int                 `json:"limit"`
+		LifecycleMode RecallLifecycleMode `json:"lifecycle_mode"`
+		AsOf          string              `json:"as_of"`
 	}{
-		Version:          lifecycleRecallCacheVersion,
-		Query:            query,
-		Namespace:        namespace,
-		Tags:             canonicalTags,
-		Limit:            limit,
-		LifecycleMode:    mode,
-		AsOf:             asOf,
-		ProjectContextID: options.ProjectContextID,
-		CatalogHash:      options.CatalogHash,
+		Version:       lifecycleRecallCacheVersion,
+		Query:         query,
+		Namespace:     namespace,
+		Tags:          canonicalTags,
+		Limit:         limit,
+		LifecycleMode: mode,
+		AsOf:          asOf,
 	}
 	encoded, err := json.Marshal(identity)
 	if err != nil {

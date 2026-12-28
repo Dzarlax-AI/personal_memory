@@ -70,7 +70,7 @@ mismatch. See the [configuration examples and migration procedure](https://githu
 
 | Variable | Default | Requirement / purpose |
 | --- | --- | --- |
-| `MEMORY_AI_CONFIG_FILE` | none | Private JSON configuration for independent project registration and optional maintenance/write/read AI. Absent means disabled; see [operator guide](../../operations/optional-ai/). |
+| `MEMORY_AI_CONFIG_FILE` | none | Private JSON configuration for [project registration](../tools/#optional-project-registration). Absent means disabled. The name is historical: settings of the removed server-side AI are accepted and ignored. |
 | `ENABLE_TODOIST` | `false` | Registers Todoist only when true; requires `TODOIST_TOKEN` and `API_KEY`. |
 | `TODOIST_TOKEN` | none | Todoist API token, only when enabled. |
 | `ENABLE_VIZ` | `false` | Registers visualization only when true. |

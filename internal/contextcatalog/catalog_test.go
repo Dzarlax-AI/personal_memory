@@ -8,36 +8,6 @@ import (
 	"testing"
 )
 
-func TestSameReviewSourceIdentityBindsDeclaredEvidence(t *testing.T) {
-	original := Entry{Namespace: "projects", Tag: "sample", Name: "Sample", ReviewStatus: "declared", ProjectID: "id", ProjectKey: "sample", Owner: "client", DescriptionSource: "client_declared", Summary: "Source summary", ClientEvidence: []Evidence{{Kind: "client_readme", Text: "Source excerpt"}}}
-	modelDerived := original
-	modelDerived.Summary = "Generated summary"
-	modelDerived.DescriptionSource = "model_derived"
-	modelDerived.DeclaredSummary = original.Summary
-	if !SameReviewSourceIdentity(modelDerived, original) {
-		t.Fatal("compatible model-derived summary lost source identity")
-	}
-	fallbackEqual := original
-	if !SameReviewSourceIdentity(fallbackEqual, original) {
-		t.Fatal("equal client-declared summary fallback lost source identity")
-	}
-	fallbackChanged := original
-	fallbackChanged.Summary = "Different client summary"
-	if SameReviewSourceIdentity(fallbackChanged, original) {
-		t.Fatal("different client-declared summary fallback retained source identity")
-	}
-	changedEvidence := modelDerived
-	changedEvidence.ClientEvidence = []Evidence{{Kind: "client_readme", Text: "Changed excerpt"}}
-	if SameReviewSourceIdentity(changedEvidence, original) {
-		t.Fatal("changed client evidence retained source identity")
-	}
-	changedDeclaration := modelDerived
-	changedDeclaration.DeclaredSummary = "Changed declaration"
-	if SameReviewSourceIdentity(changedDeclaration, original) {
-		t.Fatal("changed declared summary retained source identity")
-	}
-}
-
 func validSnapshot() Snapshot {
 	return Snapshot{SchemaVersion: 1, Version: "1.0.0", CreatedAt: "2026-10-07T10:00:00Z", Entries: []Entry{{
 		Namespace: "projects", Tag: "personal-memory", Name: "Personal Memory", Summary: "Semantic memory service.",

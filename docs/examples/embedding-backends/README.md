@@ -156,7 +156,7 @@ checked on a small number of collections, so treat the result as a starting poin
 Start the server with both Gemma bindings together and run authenticated MCP
 initialize/tools-list, a fact store/recall/update/exact-ID lifecycle path, document
 search/index/update, and health/restart/resource checks. Check that server, indexer,
-backup, optional AI/maintenance and viz use the selected collections. Standalone `maintenance analyze` and `ai-maintenance` also read the memory
+backup, maintenance and viz use the selected collections. Standalone `maintenance analyze` also reads the memory
 binding from `EMBED_PROFILES_FILE`; an explicit `--collection` overrides it.
 Historical ID/lifecycle migration CLIs must receive explicit `--collection`
 arguments; their historical default remains `memory`. Remove E5 only after no consumers use

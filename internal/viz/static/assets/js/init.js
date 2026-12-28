@@ -1,6 +1,6 @@
 // Router + bootstrap. Loaded last so all view-module functions are defined.
 
-const VIEWS = ['memory', 'overview', 'duplicates', 'forgotten', 'timeline', 'graph', 'quality', 'quality-maintenance', 'documents', 'ai-review'];
+const VIEWS = ['memory', 'overview', 'duplicates', 'forgotten', 'timeline', 'graph', 'quality', 'quality-maintenance', 'documents'];
 
 function parseTabFromPath() {
   const path = window.location.pathname;
@@ -13,7 +13,6 @@ function parseTabFromPath() {
 
 function sectionForView(name) {
   if (['duplicates', 'forgotten', 'quality', 'quality-maintenance'].includes(name)) return 'quality';
-  if (name === 'ai-review') return 'ai-review';
   if (name === 'documents') return 'documents';
   return 'memory';
 }
@@ -61,7 +60,6 @@ function activateTab(name, pushHistory = true) {
   if (name === 'documents' && !documentsPromise && (!documentsData || documentsAreStale())) {
     loadDocuments(Boolean(documentsData && documentsAreStale()));
   }
-  if (name === 'ai-review' && !aiReviewLoaded) loadAIReview();
 
   if (pushHistory) {
     const href = name === 'quality-maintenance'
