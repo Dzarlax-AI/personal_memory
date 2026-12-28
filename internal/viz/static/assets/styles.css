@@ -234,7 +234,7 @@ body {
 }
 .lifecycle-current { border-color: var(--good); color: var(--good); }
 .lifecycle-historical, .lifecycle-superseded { color: var(--text-secondary); }
-.lifecycle-disputed { border-color: var(--warn); color: var(--warn); }
+.lifecycle-disputed, .verification-due { border-color: var(--warn); color: var(--warn); }
 .lifecycle-invalid { border-color: var(--danger); color: var(--danger); }
 .authority-canonical { border-color: var(--accent); color: var(--accent); }
 .authority-verified { border-color: var(--good); color: var(--good); }
@@ -643,6 +643,7 @@ summary.folder-header .folder-meta { float: right; margin-left: 12px; }
 .memory-fact { flex: none; }
 .filter-toolbar { align-items: flex-end; }
 .filter-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1 1 150px; }
+.filter-field[hidden] { display: none; }
 .filter-field > input, .filter-field > select,
 .filter-toolbar .filter-field > input[type="search"], .graph-controls .filter-field > input[type="search"] {
   width: 100%; min-width: 0; max-width: 100%; flex: none;

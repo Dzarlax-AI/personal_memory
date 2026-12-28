@@ -49,6 +49,17 @@ func (s *Server) verificationOverdue(payload map[string]interface{}, now time.Ti
 	return int(elapsed / day), elapsed > time.Duration(period)*day
 }
 
+// NeedsVerification reports the days since a stored fact was last changed or
+// verified, and whether it is a valid current fact past its period. It lets the
+// dashboard mark the same facts as recall_facts.
+func (s *Server) NeedsVerification(pointID string, payload map[string]interface{}) (int, bool) {
+	view := lifecycleView(pointID, payload)
+	if !activeMemoryPayload(payload) || !view.Valid || view.State != lifecycle.Current {
+		return 0, false
+	}
+	return s.verificationOverdue(payload, time.Now())
+}
+
 // latestFactTime returns the newest readable date among keys, or zero.
 func latestFactTime(payload map[string]interface{}, now time.Time, keys ...string) time.Time {
 	var latest time.Time

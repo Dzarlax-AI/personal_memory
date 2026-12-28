@@ -345,7 +345,7 @@ function renderDetail(fact) {
   const id = String(fact.id || '');
   document.getElementById('detail-text').textContent = factText(fact);
   document.getElementById('detail-text').classList.toggle('missing-text', Boolean(fact.text_missing));
-  document.getElementById('detail-lifecycle').innerHTML = `${lifecycleBadgeHTML(fact)}${authorityBadgesHTML(fact)}`;
+  document.getElementById('detail-lifecycle').innerHTML = `${lifecycleBadgeHTML(fact)}${verificationBadgeHTML(fact)}${authorityBadgesHTML(fact)}`;
   document.getElementById('detail-meta').innerHTML = `<span>ID: ${escapeHtml(id.slice(0, 12))}${id.length > 12 ? '...' : ''}</span><br><span style="color:${nsColor(fact.namespace)}">${escapeHtml(normalizeNamespace(fact.namespace))}</span>${primaryTag(fact) ? `<span class="tag-chip">primary: ${escapeHtml(normalizeTagDisplay(primaryTag(fact)))}</span>` : ''}${tagOptions([fact]).map(tag => `<span class="tag-chip">#${escapeHtml(tag.display)}</span>`).join('')}<br><span>Created: ${escapeHtml((fact.created_at || '').slice(0, 10))}</span><span>Recalls: ${Number(fact.recall_count || 0)}</span>${fact.permanent ? '<span style="color:var(--orange)">Permanent</span>' : ''}`;
   document.getElementById('detail-tags').value = tagsList(fact.tags).join(', ');
   document.getElementById('detail-primary-tag').value = primaryTag(fact) || '';

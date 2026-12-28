@@ -140,6 +140,11 @@ function lifecycleBadgeHTML(fact) {
   return `<span class="lifecycle-badge lifecycle-${escapeAttr(lifecycle.state)}">${escapeHtml(labels[lifecycle.state])}</span>`;
 }
 
+function verificationBadgeHTML(fact) {
+  if (!fact || !fact.needs_verification) return '';
+  return `<span class="lifecycle-badge verification-due">◔ Last confirmed ${Number(fact.days_since_confirmed || 0)} days ago</span>`;
+}
+
 function authoritySignals(fact) {
   const lifecycle = normalizedLifecycle(fact);
   const signals = [];
