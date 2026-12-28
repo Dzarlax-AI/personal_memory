@@ -22,8 +22,7 @@ be marked historical or superseded, while ordinary recall uses current context.
 
 For longer material, keep the original Markdown files in your knowledge base.
 Document search returns relevant passages and relative file paths. The dashboard
-lets you inspect facts, explore similar entries, browse indexed documents, and
-review AI-generated project-description proposals.
+lets you inspect facts, explore similar entries, and browse indexed documents.
 
 The client still needs instructions to use memory: connecting an MCP endpoint
 makes tools available; the [client integration bundle](https://dzarlax-ai.github.io/personal_memory/integration-bundle/guide/)
@@ -36,14 +35,14 @@ provides the policy for when to recall, save, and keep tasks in Todoist.
 | **Remember across sessions** | Store and retrieve facts with namespaces, tags, provenance, and expiry. |
 | **Keep current context clear** | Distinguish current, historical, superseded, and disputed facts; inspect history explicitly. |
 | **Search your documents** | Incrementally index Markdown/text files and search chunks directly or through folder summaries. |
+| **Clean up with your assistant** | `review_memory` lists similar, expired, unused, and ungrouped facts; the assistant proposes changes and applies the ones you confirm. |
 | **See what is stored** | Use the Memory, Quality, and Documents workspace, with graph and timeline views for exploration. |
 | **Choose your embedding backend** | Run TEI or llama.cpp locally, or explicitly select OpenAI or Google Gemini; facts and documents can use separate profiles. |
 | **Connect task tools** | Enable a separate Todoist MCP endpoint with its token kept on the server. |
 | **Maintain your data** | Export facts, take Qdrant snapshots, and use explicit maintenance and migration workflows. |
 
-Document search, the browser workspace, and Todoist are
-separately configured. The basic fact-memory service works without a generative
-model.
+Document search, the browser workspace, and Todoist are separately configured.
+The service runs without a generative model.
 
 ## Architecture
 
