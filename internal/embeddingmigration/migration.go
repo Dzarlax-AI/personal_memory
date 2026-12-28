@@ -339,6 +339,10 @@ var collectionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 // Bound migration working sets independently of production corpus size.
 // Exceeding a cap is a refusal, never a partial-corpus acceptance.
 func readPoints(ctx context.Context, source *qdrant.Client, vectorDimensions int) ([]qdrant.ScrollPoint, error) {
+	return scanPoints(ctx, source, vectorDimensions, false)
+}
+
+func scanPoints(ctx context.Context, source *qdrant.Client, vectorDimensions int, keepVectors bool) ([]qdrant.ScrollPoint, error) {
 	var points []qdrant.ScrollPoint
 	var offset any
 	seenOffsets := map[string]bool{}
@@ -366,7 +370,10 @@ func readPoints(ctx context.Context, source *qdrant.Client, vectorDimensions int
 			}
 			// Source vectors do not participate in re-embedding. Target vectors are
 			// verified per page, then released; only IDs and exact payloads are retained.
-			point.Vector = nil
+			// Calibration keeps its vectors within the same bounded working set.
+			if !keepVectors {
+				point.Vector = nil
+			}
 			encoded, err := json.Marshal(point.Payload)
 			if err != nil {
 				return nil, errors.New("migration payload cannot be encoded")

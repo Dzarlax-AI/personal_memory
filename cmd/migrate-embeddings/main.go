@@ -4,6 +4,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -23,11 +25,15 @@ func run() error {
 	targetName := flag.String("target", "", "new target collection")
 	role := flag.String("role", "", "memory, chunks or folders")
 	manifestFile := flag.String("manifest", "", "private manifest path (new on prepare)")
-	mode := flag.String("mode", "prepare", "prepare, apply or verify")
+	mode := flag.String("mode", "prepare", "prepare, apply, verify or calibrate")
 	stopped := flag.Bool("confirm-writers-stopped", false, "all source and target writers including recall workers are stopped")
 	flag.Parse()
-	if flag.NArg() != 0 || *profilesFile == "" || *profileName == "" || *sourceName == "" || *targetName == "" || *manifestFile == "" {
+	calibrate := *mode == "calibrate"
+	if flag.NArg() != 0 || *profilesFile == "" || *profileName == "" || *sourceName == "" || (!calibrate && (*targetName == "" || *manifestFile == "")) {
 		return fmt.Errorf("required migration argument missing")
+	}
+	if calibrate && (*targetName != "" || *manifestFile != "" || (*role != "" && *role != "memory")) {
+		return embeddingmigration.CalibrationError("calibrate reads one fact collection from --source and accepts no target, manifest or document role")
 	}
 	profiles, err := config.LoadEmbeddingProfiles(*profilesFile)
 	if err != nil {
@@ -47,6 +53,15 @@ func run() error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
+	if calibrate {
+		result, err := embeddingmigration.Calibrate(ctx, qdrant.NewClient(address, *sourceName), backend, backendConfig)
+		if err != nil {
+			return err
+		}
+		encoder := json.NewEncoder(os.Stdout)
+		encoder.SetIndent("", "  ")
+		return encoder.Encode(result)
+	}
 	job := embeddingmigration.Job{Source: qdrant.NewClient(address, *sourceName), Target: qdrant.NewClient(address, *targetName), Backend: backend, Config: backendConfig, Role: *role}
 	switch *mode {
 	case "prepare":
@@ -79,6 +94,11 @@ func run() error {
 }
 func main() {
 	if err := run(); err != nil {
+		var calibration embeddingmigration.CalibrationError
+		if errors.As(err, &calibration) {
+			fmt.Fprintln(os.Stderr, "embedding_calibration_failed:", calibration)
+			os.Exit(1)
+		}
 		// Underlying storage errors can contain private payloads. Keep diagnostics on
 		// the data host; command output carries a finite outcome only.
 		fmt.Fprintln(os.Stderr, "embedding_migration_failed: inspect configuration, manifest freshness, ownership and stopped writers on the data host")
