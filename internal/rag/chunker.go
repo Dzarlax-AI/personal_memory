@@ -140,7 +140,7 @@ func chunkPlain(text string, maxBytes int) []chunkResult {
 const minChunkBodyRunes = 20
 
 var (
-	anyHeadingLine = regexp.MustCompile(`(?m)^\s*#{1,6}(\s.*)?$`)
+	anyHeadingLine = regexp.MustCompile(`(?m)^[ \t]*#{1,6}([ \t].*)?$`)
 	htmlComment    = regexp.MustCompile(`(?s)<!--.*?-->`)
 )
 
@@ -152,44 +152,55 @@ var (
 func mergeShortChunks(chunks []chunkResult, maxBytes int) []chunkResult {
 	const separator = "\n\n"
 	var out []chunkResult
-	var pending *chunkResult
+	// Short chunks wait here for a neighbour. Sizes are summed instead of
+	// rescanning the joined text, so many short chunks stay cheap.
+	var parts []string
+	size, body := 0, 0
+	take := func(last chunkResult) chunkResult {
+		last.text = strings.Join(parts, separator)
+		parts, size, body = nil, 0, 0
+		return last
+	}
+	var held chunkResult
 	for _, current := range chunks {
 		if countWordRunes(current.text) == 0 {
 			continue
 		}
-		if pending != nil {
-			if len(pending.text)+len(separator)+len(current.text) <= maxBytes {
-				current.text = pending.text + separator + current.text
-			} else {
-				out = append(out, *pending)
-			}
-			pending = nil
+		if len(parts) > 0 && size+len(separator)+len(current.text) > maxBytes {
+			out = append(out, take(held))
 		}
-		if chunkBodyRunes(current.text) < minChunkBodyRunes {
-			held := current
-			pending = &held
-			continue
+		if len(parts) > 0 {
+			size += len(separator)
 		}
-		out = append(out, current)
+		parts = append(parts, current.text)
+		size += len(current.text)
+		body += chunkBodyRunes(current.text)
+		held = current
+		if body >= minChunkBodyRunes {
+			out = append(out, take(held))
+		}
 	}
-	if pending == nil {
+	if len(parts) == 0 {
 		return out
 	}
-	if last := len(out) - 1; last >= 0 && len(out[last].text)+len(separator)+len(pending.text) <= maxBytes {
-		out[last].text += separator + pending.text
+	rest := take(held)
+	if last := len(out) - 1; last >= 0 && len(out[last].text)+len(separator)+len(rest.text) <= maxBytes {
+		out[last].text += separator + rest.text
 		return out
 	}
-	return append(out, *pending)
+	return append(out, rest)
 }
 
 func chunkBodyRunes(text string) int {
 	return countWordRunes(anyHeadingLine.ReplaceAllString(htmlComment.ReplaceAllString(text, ""), ""))
 }
 
+// countWordRunes also counts invalid bytes: a very small chunk limit can split a
+// letter, and its parts are still content.
 func countWordRunes(text string) int {
 	count := 0
 	for _, r := range text {
-		if unicode.IsLetter(r) || unicode.IsNumber(r) {
+		if r == utf8.RuneError || unicode.IsLetter(r) || unicode.IsNumber(r) {
 			count++
 		}
 	}

@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"unicode"
 
 	"github.com/Dzarlax-AI/personal-memory/internal/qdrant"
 	"github.com/Dzarlax-AI/personal-memory/internal/retrieval"
@@ -20,21 +19,12 @@ const (
 	// questions asked in another language than the document.
 	hybridRRFConstant = 2
 	hybridCandidates  = 100
-	// hybridMaxCopies bounds how many copies of one text are checked. More than
-	// one is needed because the first copy can belong to an outdated file.
-	hybridMaxCopies = 3
 
 	matchedByMeaning = "meaning"
 	matchedByWords   = "words"
 )
 
-// hybridMatch explains one hybrid result. Copies of a text share the group.
-type hybridMatch struct {
-	group      string
-	similarity *float64
-	sources    []string
-}
-
+// hybridGroup is one hybrid result: every retrieved copy of the same text.
 type hybridGroup struct {
 	id         string
 	points     []qdrant.Point
@@ -46,7 +36,8 @@ type hybridGroup struct {
 
 // hybridSearch fuses vector and word rankings. Fragments with the same text
 // count once in each ranking, so copies of a file cannot fill the result.
-func (s *Server) hybridSearch(ctx context.Context, query string, vec []float32, limit int) ([]qdrant.Point, map[string]hybridMatch, error) {
+// It returns unverified groups in rank order.
+func (s *Server) hybridSearch(ctx context.Context, query string, vec []float32, limit int) ([]*hybridGroup, error) {
 	var byMeaning, byWords []qdrant.Point
 	var meaningErr, wordsErr error
 	var wg sync.WaitGroup
@@ -61,10 +52,10 @@ func (s *Server) hybridSearch(ctx context.Context, query string, vec []float32, 
 	}()
 	wg.Wait()
 	if meaningErr != nil {
-		return nil, nil, meaningErr
+		return nil, meaningErr
 	}
 	if wordsErr != nil {
-		return nil, nil, fmt.Errorf("word search: %w", wordsErr)
+		return nil, fmt.Errorf("word search: %w", wordsErr)
 	}
 
 	groups := make(map[string]*hybridGroup)
@@ -81,7 +72,7 @@ func (s *Server) hybridSearch(ctx context.Context, query string, vec []float32, 
 				groups[id] = &hybridGroup{id: id, order: len(groups)}
 			}
 			group := groups[id]
-			if len(group.points) < hybridMaxCopies && !slices.ContainsFunc(group.points, func(p qdrant.Point) bool { return p.ID == point.ID }) {
+			if !slices.ContainsFunc(group.points, func(p qdrant.Point) bool { return p.ID == point.ID }) {
 				group.points = append(group.points, point)
 			}
 			if inList[id] {
@@ -107,11 +98,11 @@ func (s *Server) hybridSearch(ctx context.Context, query string, vec []float32, 
 		}
 	}
 	if len(lists) == 0 {
-		return nil, nil, nil
+		return nil, nil
 	}
 	fused, _, err := retrieval.FuseRankedLists(lists, retrieval.MultiListOptions{RRFConstant: hybridRRFConstant, Limit: retrieval.MaxResults})
 	if err != nil {
-		return nil, nil, fmt.Errorf("fuse hybrid search results: %w", err)
+		return nil, fmt.Errorf("fuse hybrid search results: %w", err)
 	}
 	slices.SortStableFunc(fused, func(left, right retrieval.FusedResult) int {
 		if left.RRFScore != right.RRFScore {
@@ -123,43 +114,64 @@ func (s *Server) hybridSearch(ctx context.Context, query string, vec []float32, 
 		return groups[left.ID].order - groups[right.ID].order
 	})
 
-	var points []qdrant.Point
-	matches := make(map[string]hybridMatch)
+	top := make([]*hybridGroup, 0, min(len(fused), limit))
 	for _, result := range fused[:min(len(fused), limit)] {
-		group := groups[result.ID]
+		top = append(top, groups[result.ID])
+	}
+	return top, nil
+}
+
+// verifyGroups returns one verified fragment per group in rank order, together
+// with its group. The remaining copies are checked only when the first one is
+// rejected, for example because it belongs to an outdated file version.
+func (s *Server) verifyGroups(ctx context.Context, groups []*hybridGroup) ([]qdrant.Point, map[string]*hybridGroup, rejectedCandidates) {
+	groupByPoint := make(map[string]*hybridGroup)
+	verified := make(map[*hybridGroup]qdrant.Point)
+	check := func(points []qdrant.Point) rejectedCandidates {
+		valid, rejected := s.validateSearchCandidates(ctx, points)
+		for _, point := range valid {
+			group := groupByPoint[point.ID]
+			if _, done := verified[group]; !done {
+				verified[group] = point
+			}
+		}
+		return rejected
+	}
+	var first, rest []qdrant.Point
+	for _, group := range groups {
 		for _, point := range group.points {
+			groupByPoint[point.ID] = group
+		}
+		first = append(first, group.points[0])
+	}
+	rejected := check(first)
+	for _, group := range groups {
+		if _, done := verified[group]; !done {
+			rest = append(rest, group.points[1:]...)
+		}
+	}
+	if len(rest) > 0 {
+		more := check(rest)
+		rejected.incomplete += more.incomplete
+		rejected.legacyUnverified += more.legacyUnverified
+		rejected.outOfRoot += more.outOfRoot
+		rejected.staleGeneration += more.staleGeneration
+	}
+	points := make([]qdrant.Point, 0, len(verified))
+	for _, group := range groups {
+		if point, ok := verified[group]; ok {
 			points = append(points, point)
-			matches[point.ID] = hybridMatch{group: group.id, similarity: group.similarity, sources: group.sources}
 		}
 	}
-	return points, matches, nil
+	return points, groupByPoint, rejected
 }
 
-// collapseCopies keeps the first verified fragment of every group.
-func collapseCopies(points []qdrant.Point, matches map[string]hybridMatch) []qdrant.Point {
-	seen := make(map[string]bool, len(points))
-	result := make([]qdrant.Point, 0, len(points))
-	for _, point := range points {
-		group := matches[point.ID].group
-		if seen[group] {
-			continue
-		}
-		seen[group] = true
-		result = append(result, point)
-	}
-	return result
-}
-
-// copyKey ignores case, spacing and punctuation. A fragment without letters or
-// digits is only equal to itself.
+// copyKey ignores only differences in whitespace. Case, signs and punctuation
+// can carry meaning: "-100" and "+100", or "a/b.txt" and "ab.txt". A fragment
+// without text is only equal to itself.
 func copyKey(point qdrant.Point) string {
 	text, _ := point.Payload["text"].(string)
-	key := strings.Map(func(r rune) rune {
-		if unicode.IsLetter(r) || unicode.IsNumber(r) {
-			return unicode.ToLower(r)
-		}
-		return -1
-	}, text)
+	key := strings.Join(strings.Fields(text), " ")
 	if key == "" {
 		return "id:" + point.ID
 	}

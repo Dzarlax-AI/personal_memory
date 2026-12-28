@@ -169,12 +169,12 @@ func (s *Server) handleSearchDocuments(ctx context.Context, req mcp.CallToolRequ
 	}
 
 	var points []qdrant.Point
-	var matches map[string]hybridMatch
+	var groups []*hybridGroup
 	switch mode {
 	case "flat":
 		points, err = s.flatSearch(ctx, vec, limit)
 	case modeHybrid:
-		points, matches, err = s.hybridSearch(ctx, query, vec, limit)
+		groups, err = s.hybridSearch(ctx, query, vec, limit)
 	default:
 		points, err = s.hierarchicalSearch(ctx, vec, limit)
 	}
@@ -183,9 +183,13 @@ func (s *Server) handleSearchDocuments(ctx context.Context, req mcp.CallToolRequ
 	}
 
 	docsDir := s.cfg.RAGDocumentsDir
-	validated, rejected := s.validateSearchCandidates(ctx, points)
+	var validated []qdrant.Point
+	var rejected rejectedCandidates
+	var groupByPoint map[string]*hybridGroup
 	if mode == modeHybrid {
-		validated = collapseCopies(validated, matches)
+		validated, groupByPoint, rejected = s.verifyGroups(ctx, groups)
+	} else {
+		validated, rejected = s.validateSearchCandidates(ctx, points)
 	}
 	validated = validated[:min(len(validated), limit)]
 
@@ -199,10 +203,10 @@ func (s *Server) handleSearchDocuments(ctx context.Context, req mcp.CallToolRequ
 			"heading":     p.Payload["heading"],
 			"chunk_index": p.Payload["chunk_index"],
 		}
-		if match, ok := matches[p.ID]; ok {
+		if group, ok := groupByPoint[p.ID]; ok {
 			// A fragment found only by words has no similarity score.
-			result["score"] = match.similarity
-			result["matched_by"] = match.sources
+			result["score"] = group.similarity
+			result["matched_by"] = group.sources
 		}
 		results = append(results, result)
 	}

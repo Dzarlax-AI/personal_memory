@@ -93,7 +93,7 @@ func TestHybridSearchPrefersMeaningOnEqualRank(t *testing.T) {
 
 func TestHybridSearchShowsCopiesOnce(t *testing.T) {
 	meaning := []qdrant.Point{
-		hybridPoint("a", "Same text.", "a.md", .9), hybridPoint("b", "same  TEXT", "b.md", .9),
+		hybridPoint("a", "Same text.", "a.md", .9), hybridPoint("b", "Same\n text. ", "b.md", .9),
 		hybridPoint("c", "other", "c.md", .5),
 	}
 	_, rows := searchHybrid(t, hybridServer(meaning, nil, nil), map[string]any{"query": "q", "limit": float64(2)})
@@ -102,17 +102,34 @@ func TestHybridSearchShowsCopiesOnce(t *testing.T) {
 	}
 }
 
-func TestHybridSearchUsesAnotherCopyWhenTheFirstIsUnverified(t *testing.T) {
-	meaning := []qdrant.Point{hybridPoint("a", "same text", "a.md", .9), hybridPoint("b", "same text", "b.md", .9)}
+func TestHybridSearchKeepsTextsThatDifferInSymbols(t *testing.T) {
+	texts := []string{"Balance: -100 USD", "Balance: +100 USD", "Path: a/b.txt", "Path: ab.txt", "Path: AB.txt", "rate 1.5", "rate 15", "a b", "ab"}
+	var meaning []qdrant.Point
+	for i, text := range texts {
+		id := string(rune('a' + i))
+		meaning = append(meaning, hybridPoint(id, text, id+".md", .9-float64(i)/100))
+	}
+	_, rows := searchHybrid(t, hybridServer(meaning, nil, nil), map[string]any{"query": "q", "limit": float64(len(texts))})
+	if len(rows) != len(texts) {
+		t.Fatalf("got %d rows, want %d: %+v", len(rows), len(texts), rows)
+	}
+}
+
+func TestHybridSearchUsesAnotherCopyWhenEarlierOnesAreUnverified(t *testing.T) {
+	var meaning []qdrant.Point
+	for _, id := range []string{"a", "b", "c", "d", "e"} {
+		meaning = append(meaning, hybridPoint(id, "same text", id+".md", .9))
+	}
 	s := hybridServer(meaning, nil, nil)
-	delete(s.validateChunks.(sealedSearchValidator), "/docs/a.md\x00g")
-	points, matches, err := s.hybridSearch(context.Background(), "q", nil, 1)
+	for _, id := range []string{"a", "b", "c", "d"} {
+		delete(s.validateChunks.(sealedSearchValidator), "/docs/"+id+".md\x00g")
+	}
+	groups, err := s.hybridSearch(context.Background(), "q", nil, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	validated, _ := s.validateSearchCandidates(context.Background(), points)
-	if got := collapseCopies(validated, matches); len(got) != 1 || got[0].ID != "b" {
-		t.Fatalf("got %+v", got)
+	if got, _, rejected := s.verifyGroups(context.Background(), groups); len(got) != 1 || got[0].ID != "e" || rejected.incomplete != 4 {
+		t.Fatalf("got %+v, rejected %+v", got, rejected)
 	}
 }
 
@@ -146,6 +163,8 @@ func TestMergeShortChunks(t *testing.T) {
 		{"no letters", []string{"---", long, "| --- | --- |"}, 500, []string{long}},
 		{"comments are not body", []string{"<!-- generated block marker -->", long}, 500, []string{"<!-- generated block marker -->\n\n" + long}},
 		{"no room", []string{"# Title", long, "Okay."}, len(long), []string{"# Title", long, "Okay."}},
+		{"empty heading keeps the next line", []string{"#\n" + long, "Next. " + long}, 500, []string{"#\n" + long, "Next. " + long}},
+		{"split letters", []string{"\xe6\xbc", "\xa2"}, 2, []string{"\xe6\xbc", "\xa2"}},
 		{"chain", []string{"# A", "## B", "### C\n" + long}, 500, []string{"# A\n\n## B\n\n### C\n" + long}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
