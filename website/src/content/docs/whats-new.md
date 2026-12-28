@@ -42,10 +42,11 @@ description: Unreleased context-correctness improvements and upgrade notes.
 
 ## Unreleased: built-in Todoist removed
 
-- The `/todoist` endpoint and its seven tools are removed. Connect a separate
-  Todoist MCP server instead. The endpoint was off by default.
-- `ENABLE_TODOIST` and `TODOIST_TOKEN` are ignored; the server logs a warning if
-  Todoist was enabled. Remove both from your configuration.
+- The `/todoist` endpoint and its seven tools are removed. The endpoint was off
+  by default. If you use it, connect a separate Todoist MCP server and check that
+  it works before upgrading.
+- `ENABLE_TODOIST` and `TODOIST_TOKEN` are ignored. The server logs a warning when
+  its environment contains `ENABLE_TODOIST=true`, for example from `.env`. Remove both from your configuration.
 - The client rule stays: tasks belong in Todoist, not in memory.
 
 ## Unreleased: hybrid document search
