@@ -2154,6 +2154,7 @@ func (s *Server) getOperationalContext(ctx context.Context, req mcp.CallToolRequ
 
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "# Operational Context (%d facts)\n\n", len(points))
+	now := time.Now()
 	for _, lifecyclePoint := range points {
 		p := lifecyclePoint.point
 		text, _ := p.Payload["text"].(string)
@@ -2168,7 +2169,7 @@ func (s *Server) getOperationalContext(ctx context.Context, req mcp.CallToolRequ
 		}
 		tagsList := formatTagsList(p.Payload["tags"])
 		primary := formatPrimaryTag(p.Payload["primary_tag"])
-		lifecycleSummary := formatLifecycleView(lifecyclePoint.view)
+		lifecycleSummary := s.operationalSummary(lifecyclePoint, now)
 		fmt.Fprintf(&sb, "- %s%s ns:%s%s recalls:%d %s %s\n", tagsList, primary, ns, perm, rc, lifecycleSummary, text)
 	}
 	return mcp.NewToolResultText(sb.String()), nil
@@ -2194,11 +2195,12 @@ func (s *Server) OperationalContextHandler() http.HandlerFunc {
 		}
 		var sb strings.Builder
 		sb.WriteString("# Operational Context\n\n")
+		now := time.Now()
 		for _, lifecyclePoint := range points {
 			p := lifecyclePoint.point
 			text, _ := p.Payload["text"].(string)
 			ns, _ := p.Payload["namespace"].(string)
-			lifecycleSummary := formatLifecycleView(lifecyclePoint.view)
+			lifecycleSummary := s.operationalSummary(lifecyclePoint, now)
 			fmt.Fprintf(&sb, "- [%s] %s %s\n", ns, lifecycleSummary, text)
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -2221,7 +2223,7 @@ func formatRecallFactsResult(result RecallFactsResult) string {
 		primary := formatPrimaryTag(fact.PrimaryTag)
 		lifecycleSummary := formatRecallLifecycleView(fact.Lifecycle)
 		if fact.NeedsVerification {
-			lifecycleSummary += fmt.Sprintf(" [needs verification: %d days]", fact.DaysSinceConfirmed)
+			lifecycleSummary += verificationMark(fact.DaysSinceConfirmed)
 		}
 		line := fmt.Sprintf("- [%.3f] %s%s ns:%s %s %s", fact.SemanticScore, tagsList, primary, fact.Namespace, lifecycleSummary, fact.Text)
 		if fact.RecallCount > 0 {

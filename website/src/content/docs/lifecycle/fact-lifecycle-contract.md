@@ -119,7 +119,7 @@ A fact that was already replaced cannot replace its successor. When an earlier v
 
 ## Verification
 
-`verified_at` records when a fact was last checked. `VERIFY_AFTER_DAYS` sets a period per namespace, and `VERIFY_PERMANENT_AFTER_DAYS` does the same for permanent facts. A current fact whose latest of `created_at`, `updated_at`, and `verified_at` is older than that period needs verification. Dates more than one day in the future are ignored, both here and when `review_memory` looks for `unused` facts. `recall_facts` reports this as `needs_verification`, and `review_memory` lists it as `unverified`. The mark is computed on read, not stored; a cached recall result can carry an older mark for up to `CACHE_TTL`. It never changes the lifecycle state, rank, visibility, or retention of a fact.
+`verified_at` records when a fact was last checked. `VERIFY_AFTER_DAYS` sets a period per namespace, and `VERIFY_PERMANENT_AFTER_DAYS` does the same for permanent facts. A current fact whose latest of `created_at`, `updated_at`, and `verified_at` is older than that period needs verification. Dates more than one day in the future are ignored, both here and when `review_memory` looks for `unused` facts. `recall_facts` reports this as `needs_verification`, `get_operational_context` and `GET /memory/operational` show it in their text, and `review_memory` lists it as `unverified`. The mark is computed on read, not stored; a cached recall result can carry an older mark for up to `CACHE_TTL`. It never changes the lifecycle state, rank, visibility, or retention of a fact.
 
 `verify_fact` sets only `verified_at` to the current time. It refuses facts that are not valid and current, expired facts, and quarantined facts. A legacy fact stays current after verification.
 

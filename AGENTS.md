@@ -206,7 +206,7 @@ Never hardcode credentials. Use `.env` file (excluded from git).
 
 ### memory/review.go
 - `review_memory` never writes, embeds, calls a model, or counts recalls. The calling client judges the candidates and applies confirmed changes with the existing tools by `point_id`
-- `needs_verification` in recall and `kind=unverified` in review are computed on read from `VERIFY_AFTER_DAYS` and, for permanent facts, `VERIFY_PERMANENT_AFTER_DAYS` (`internal/memory/verification.go`); they never change rank, visibility, or lifecycle state; Viz marks the same facts through `WithVerificationCheck`
+- `needs_verification` in recall, the text mark in operational context, and `kind=unverified` in review are computed on read from `VERIFY_AFTER_DAYS` and, for permanent facts, `VERIFY_PERMANENT_AFTER_DAYS` (`internal/memory/verification.go`); they never change rank, visibility, or lifecycle state; Viz marks the same facts through `WithVerificationCheck`
 - `similar` compares stored vectors pairwise from the mutation-match threshold upwards. Above 3,000 unexpired facts it refuses instead of returning a partial comparison; counts then report `similar: null`
 
 ### contextcatalog/ and memory/project_registration.go

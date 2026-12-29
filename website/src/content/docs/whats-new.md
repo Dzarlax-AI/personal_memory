@@ -31,7 +31,10 @@ If your MCP gateway approves tools by schema, approve `replace_facts` and review
   `days_since_confirmed`. The mark does not change their order or visibility.
   Permanent facts have a separate setting, `VERIFY_PERMANENT_AFTER_DAYS`, which is
   also empty by default.
+- `get_operational_context` and `GET /memory/operational` show the same mark in
+  their text.
 - `review_memory` lists the same facts with `kind="unverified"`.
+- The local Compose files list the verification and temporary-fact settings.
 - The Viz memory list shows the mark and can filter by it, most recalled first.
 - The new `verify_fact` tool records that a fact is still true. It changes only
   `verified_at`.

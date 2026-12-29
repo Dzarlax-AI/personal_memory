@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -277,5 +278,61 @@ func TestNeedsVerificationCoversOnlyActiveCurrentFacts(t *testing.T) {
 		if _, got := s.NeedsVerification("1", payload(test.extra)); got != test.want {
 			t.Errorf("%s: due = %t, want %t", name, got, test.want)
 		}
+	}
+}
+
+func TestOperationalContextMarksFactsNeedingVerification(t *testing.T) {
+	old, fresh := daysAgo(200), daysAgo(1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, `{"result":{"points":[
+			{"id":"1","payload":{"text":"old permanent","namespace":"tech","permanent":true,"created_at":%[1]q}},
+			{"id":"2","payload":{"text":"checked permanent","namespace":"tech","permanent":true,"created_at":%[1]q,"verified_at":%[2]q}},
+			{"id":"3","payload":{"text":"old ordinary","namespace":"tech","recall_count":5,"created_at":%[1]q}},
+			{"id":"4","payload":{"text":"old untracked","namespace":"personal","permanent":true,"created_at":%[1]q}}
+		],"next_page_offset":null}}`, old, fresh)
+	}))
+	defer server.Close()
+
+	for _, test := range []struct {
+		name               string
+		ordinary, standing map[string]int
+		marked             []string
+	}{
+		{"off", nil, nil, nil},
+		{"both", map[string]int{"tech": 90}, map[string]int{"tech": 180}, []string{"old permanent", "old ordinary"}},
+		{"ordinary only", map[string]int{"tech": 90}, nil, []string{"old ordinary"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			srv := &Server{qdrant: qdrant.NewClient(server.URL, "memory"), cache: NewCache(time.Minute)}
+			srv.ConfigureVerification(test.ordinary, test.standing)
+
+			result, err := srv.getOperationalContext(context.Background(), toolRequest(nil))
+			if err != nil || result.IsError {
+				t.Fatalf("operational context failed: result=%#v err=%v", result, err)
+			}
+			response := httptest.NewRecorder()
+			srv.OperationalContextHandler()(response, httptest.NewRequest(http.MethodGet, "/memory/operational", nil))
+
+			for surface, text := range map[string]string{"tool": toolResultText(t, result), "http": response.Body.String()} {
+				for _, fact := range []string{"old permanent", "checked permanent", "old ordinary", "old untracked"} {
+					line := ""
+					for _, candidate := range strings.Split(text, "\n") {
+						if strings.HasSuffix(candidate, fact) {
+							line = candidate
+						}
+					}
+					if line == "" {
+						t.Fatalf("%s: fact %q missing: %s", surface, fact, text)
+					}
+					want := slices.Contains(test.marked, fact)
+					if got := strings.Contains(line, "[needs verification"); got != want {
+						t.Errorf("%s: %q marked=%v, want %v: %s", surface, fact, got, want, line)
+					}
+					if want && !strings.Contains(line, "[needs verification: 200 days]") {
+						t.Errorf("%s: %q has the wrong age: %s", surface, fact, line)
+					}
+				}
+			}
+		})
 	}
 }

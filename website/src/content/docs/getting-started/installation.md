@@ -120,6 +120,10 @@ curl -fsS http://127.0.0.1:8000/health
 
 The MCP endpoint is `http://127.0.0.1:8000/memory` and needs no authorization header. Qdrant and TEI have no host ports. Do not change `127.0.0.1:8000:8000` to `0.0.0.0` or another non-loopback address without configuring authentication.
 
+### Optional fact periods
+
+`compose.yaml` lists `VERIFY_AFTER_DAYS`, `VERIFY_PERMANENT_AFTER_DAYS`, and `TEMPORARY_FACT_DAYS` for `memory-mcp`. Edit the values there and run `docker compose up -d memory-mcp` to apply them. See [Configuration](../../reference/configuration/). A new release asset replaces the file, so copy your values into it when upgrading.
+
 ### Stop or remove
 
 This preserves facts, snapshots, and the downloaded model:
