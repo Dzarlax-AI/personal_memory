@@ -157,7 +157,7 @@ func (s *Server) reviewMemory(ctx context.Context, req mcp.CallToolRequest) (*mc
 		return mcp.NewToolResultError(fmt.Sprintf("scroll failed: %v", err)), nil
 	}
 	if options.kind == reviewUnverified && !s.verificationConfigured() {
-		return mcp.NewToolResultError("verification periods are not configured; the operator sets them with VERIFY_AFTER_DAYS and VERIFY_PERMANENT_AFTER_DAYS"), nil
+		return mcp.NewToolResultError("verification periods are not configured; the operator sets them with VERIFY_AFTER_DAYS or VERIFY_PERMANENT_AFTER_DAYS"), nil
 	}
 	points = reviewablePoints(points)
 	now := time.Now().UTC()

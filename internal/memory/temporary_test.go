@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Dzarlax-AI/personal-memory/internal/qdrant"
 )
 
 func TestTemporaryFactGetsConfiguredExpiry(t *testing.T) {
@@ -43,6 +45,27 @@ func TestOrdinaryFactHasNoExpiry(t *testing.T) {
 		if _, exists := b.stored.Payload["valid_until"]; exists || got.ValidUntil != "" {
 			t.Errorf("%s: expiry was set: %v", name, b.stored.Payload)
 		}
+	}
+}
+
+func TestDuplicateAndCollisionExplainExpiry(t *testing.T) {
+	store := func(id, validUntil string) (StoreFactResult, int) {
+		point := testPoint(id, .99, "", false)
+		point.Payload["text"], point.Payload["valid_until"] = "Backups are being moved", validUntil
+		b := &factBackend{points: []qdrant.Point{point}}
+		result, err := newFactServer(t, b).storeFact(context.Background(), toolRequest(map[string]any{"fact": "Backups are moved", "namespace": "projects", "permanent": true}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.StructuredContent.(StoreFactResult), b.upserts
+	}
+	for _, date := range []string{"2020-01-01", "2099-01-01"} {
+		if got, upserts := store("1", date); got.Status != "duplicate" || upserts != 0 || !strings.Contains(got.Message, date) || !strings.Contains(got.Message, "update_fact") {
+			t.Errorf("duplicate does not explain the expiry: %+v", got)
+		}
+	}
+	if got, _ := store(PointID("projects", "Backups are moved"), "2020-01-01"); got.Status != "collision" || !strings.Contains(got.Message, "2020-01-01") {
+		t.Errorf("collision does not explain the expiry: %+v", got)
 	}
 }
 

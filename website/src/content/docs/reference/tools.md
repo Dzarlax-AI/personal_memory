@@ -82,11 +82,16 @@ set `namespace` in a larger memory.
 Use `store_fact` with `temporary=true` for a record that is true only at the
 moment: a release, build identifiers, an open pull request, an interim status.
 The server sets `valid_until` to `TEMPORARY_FACT_DAYS` from today and returns it.
-After that date recall no longer returns the fact in any mode. `list_facts`,
-`export_facts`, and Viz still show it, and `review_memory` lists it as `expired`.
+After that date recall no longer returns the fact, except with
+`lifecycle_mode=as_of` and an earlier date. `list_facts`, `export_facts`, and Viz
+still show it, and `review_memory` lists it as `expired`.
 
 Leave it out for decisions, rules, preferences, and how things are built.
 `temporary` cannot be combined with `permanent` or `valid_until`.
+
+A fact with an end date, even an expired one, still blocks storing a near copy. In
+that case `message` in the `store_fact` response gives the date and says how to
+update the stored fact with `update_fact`.
 
 ## Fact verification
 

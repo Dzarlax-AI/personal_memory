@@ -118,7 +118,20 @@ func (s *Server) checkDeterministicPoint(ctx context.Context, pointID string) (d
 	if !activeMemoryPayload(point.Payload) {
 		return deterministicPointInactiveCollision, "deterministic point_id belongs to an inactive fact; use the maintenance restore workflow"
 	}
-	return deterministicPointCollision, "deterministic point_id already exists; use update_fact or set_fact_lifecycle"
+	message := "deterministic point_id already exists; use update_fact or set_fact_lifecycle"
+	if hint := expiryHint(stringFromPayload(point.Payload["valid_until"])); hint != "" {
+		message += "; " + hint
+	}
+	return deterministicPointCollision, message
+}
+
+// expiryHint warns that a stored fact has an end date. A client told that a fact
+// already exists would otherwise lose durable knowledge on that date.
+func expiryHint(validUntil string) string {
+	if validUntil == "" {
+		return ""
+	}
+	return fmt.Sprintf("the stored fact has valid_until %s and is hidden from recall after that date: to keep the knowledge, call update_fact with its point_id, the new text, and a later valid_until, or an empty one to remove the expiry", validUntil)
 }
 
 // Start starts the bounded recall-counter worker. It is safe to call once.
@@ -981,6 +994,7 @@ func (s *Server) storeFact(ctx context.Context, req mcp.CallToolRequest) (*mcp.C
 		result := StoreFactResult{
 			Status:       "duplicate",
 			Stored:       false,
+			Message:      expiryHint(duplicate.ValidUntil),
 			Duplicate:    duplicate,
 			RelatedFacts: relatedFacts,
 		}

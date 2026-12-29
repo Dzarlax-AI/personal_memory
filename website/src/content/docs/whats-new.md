@@ -8,6 +8,8 @@ description: Unreleased context-correctness improvements and upgrade notes.
 - `store_fact` accepts `temporary=true` for releases, open pull requests, and
   interim statuses. The server sets their expiry to `TEMPORARY_FACT_DAYS`, 90 by
   default.
+- When `store_fact` finds the same fact with an end date, the response explains how
+  to extend it or remove the date.
 
 ## Unreleased: fact verification
 
