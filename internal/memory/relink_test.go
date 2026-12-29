@@ -24,8 +24,10 @@ type relinkStore struct {
 	failBatch map[string]int
 	failFind  bool
 	onScroll  func(call int, points map[string]map[string]interface{})
+	onBatch   func(pointID string)
 	scrolls   int
 	writes    int
+	scores    map[string]float64 // search results
 }
 
 func (s *relinkStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -41,6 +43,12 @@ func (s *relinkStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"result": map[string]interface{}{"id": id, "vector": []float32{.1, .2}, "payload": payload}})
+	case id == "query":
+		found := []map[string]interface{}{}
+		for pointID, score := range s.scores {
+			found = append(found, map[string]interface{}{"id": pointID, "score": score, "payload": s.points[pointID]})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"result": map[string]interface{}{"points": found}})
 	case id == "scroll":
 		if s.failFind {
 			http.Error(w, "down", http.StatusServiceUnavailable)
@@ -97,19 +105,23 @@ func (s *relinkStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Operations []struct {
 				SetPayload struct {
 					Payload map[string]interface{}
-					Points  []string
+					Points  []interface{}
 				} `json:"set_payload"`
 			}
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		set := body.Operations[0].SetPayload
-		if s.failBatch[set.Points[0]] > 0 {
-			s.failBatch[set.Points[0]]--
+		target := fmt.Sprint(set.Points[0])
+		if s.onBatch != nil {
+			s.onBatch(target)
+		}
+		if s.failBatch[target] > 0 {
+			s.failBatch[target]--
 			http.Error(w, "down", http.StatusServiceUnavailable)
 			return
 		}
 		for key, value := range set.Payload {
-			s.points[set.Points[0]][key] = value
+			s.points[target][key] = value
 		}
 		_, _ = w.Write([]byte(`{"status":"ok","result":[{"status":"completed"}]}`))
 	default:

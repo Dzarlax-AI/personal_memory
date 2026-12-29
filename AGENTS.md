@@ -81,10 +81,11 @@ integrationbundle/         — embedded manifest/policy/templates, validated ren
 ## MCP Tools
 
 ### Writing
-- `store_fact(fact, tags?, primary_tag?, namespace?, permanent?, valid_until?, temporary?, lifecycle_state?, ...)` — embed and save a fact; optional lifecycle inputs create a validated explicit target
+- `store_fact(fact, tags?, primary_tag?, namespace?, permanent?, valid_until?, temporary?, replaces?, lifecycle_state?, ...)` — embed and save a fact; `replaces` retires the listed current facts; optional lifecycle inputs create a validated explicit target
 - `update_fact(old_query, new_fact, tags?, primary_tag?, lifecycle_state?, ...)` — find by similarity or exact ID, replace text, and preserve or explicitly replace lifecycle metadata
 - `set_fact_lifecycle(point_id, lifecycle_state, ...)` — replace validated lifecycle metadata by exact ID without re-embedding
 - `verify_fact(point_id)` — record that a valid, unexpired current fact was checked; changes only `verified_at`
+- `replace_facts(new_point_id, old_point_ids)` — mark current facts as superseded by a stored current fact, with links on both sides
 - `delete_fact(query, namespace?)` — find by similarity and delete
 - `forget_old(days?, namespace?, dry_run?)` — deprecated content-free maintenance preview; direct deletion is refused
 - `import_facts(facts)` — bulk import from JSON string
@@ -199,6 +200,7 @@ Never hardcode credentials. Use `.env` file (excluded from git).
 - Structured recall results expose `semantic_score`/`semantic_rank`, lifecycle-adjusted `final_rank`, normalized lifecycle, decision, safe reason codes, and `point_id`; the text fallback omits point IDs and lifecycle relationship IDs. Lifecycle ranking uses a bounded semantic candidate pool. A canonical current fact enters the preferred tier, ahead of all ordinary current facts, only when it is in that pool and within `lifecycle.CanonicalPreferenceMargin` (0.02 cosine) of the best current match; otherwise it shares the ordinary tier, which is ordered by similarity. Vector scores never change. Recall cache identity includes lifecycle mode and the applicable `as_of` date.
 - Duplicate detection in `store_fact` and `import_facts` also requires equal digit groups in the same order, because embeddings barely separate changed versions, dates, or amounts. Such facts are returned as related instead. Signs and other symbols are not compared. A full first window triggers one wider search (1,000 candidates) before the write is refused as inconclusive.
 - `find_related`, `list_facts`, `export_facts`, `get_stats`, and Viz retain history-inspection visibility as defined in `website/src/content/docs/lifecycle/fact-lifecycle-contract.md`; malformed explicit lifecycle metadata remains inspectable but is never current truth.
+- `replaces` and `replace_facts` (`internal/memory/replace.go`) are the only writes that create both sides of a relationship. All IDs are validated before the first write; a partial failure keeps the new fact and returns `not_replaced`, safe to retry. `supersedes` alone records only the link.
 - Lifecycle writes are explicit and validated. `store_fact`/`update_fact` preserve old-client behavior when lifecycle inputs are omitted; `set_fact_lifecycle` uses exact IDs and a lifecycle-only ordered Qdrant batch without re-embedding.
 - Lifecycle migration is standalone, dry-run-first, manifest-backed, and never runs at startup. Apply/rollback require stopped writers; rollback uses compare-before-restore and never overwrites post-migration lifecycle changes.
 
