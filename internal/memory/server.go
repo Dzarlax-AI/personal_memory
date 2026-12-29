@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -253,9 +254,12 @@ func (s *Server) RegisterTools(srv *server.MCPServer) {
 		mcp.WithString("provenance_source", mcp.Description("Non-empty provenance source")),
 		mcp.WithString("provenance_reference", mcp.Description("Optional provenance reference; requires provenance_source")),
 		mcp.WithString("verified_at", mcp.Description("Optional RFC3339 verification timestamp")),
-		mcp.WithArray("supersedes", mcp.Description("Point IDs replaced by this fact"), mcp.WithStringItems(), mcp.MaxItems(maxLifecycleRelations), mcp.UniqueItems(true)),
+		mcp.WithArray("replaces", mcp.Description("IDs of current facts that this one makes untrue. They become superseded and leave default recall, but keep their text in history"), mcp.WithStringItems(), mcp.MaxItems(maxReplacedFacts), mcp.UniqueItems(true)),
+		mcp.WithArray("supersedes", mcp.Description("Point IDs replaced by this fact. Records the link only; use replaces to also retire those facts"), mcp.WithStringItems(), mcp.MaxItems(maxLifecycleRelations), mcp.UniqueItems(true)),
 		mcp.WithArray("superseded_by", mcp.Description("Point IDs replacing this fact"), mcp.WithStringItems(), mcp.MaxItems(maxLifecycleRelations), mcp.UniqueItems(true)),
 	), s.storeFact)
+
+	srv.AddTool(replaceFactsTool(), s.replaceFacts)
 
 	srv.AddTool(mcp.NewTool("recall_facts",
 		mcp.WithDescription("Semantic search for facts with explicit lifecycle intent. lifecycle_mode defaults to current; history returns valid current and non-current context, as_of applies its date only as the expiry reference and does not infer historical intervals, and include_all returns every valid lifecycle state. Disputed facts are marked uncertain. needs_verification marks a fact not changed or verified for a long time: check it before relying on it, then call verify_fact if it is still true or update_fact if it changed; if you cannot check, say how old it is."),
@@ -752,6 +756,9 @@ type StoreFactResult struct {
 	ValidUntil   string                 `json:"valid_until,omitempty"`
 	Duplicate    *RelatedFactCandidate  `json:"duplicate,omitempty"`
 	RelatedFacts []RelatedFactCandidate `json:"related_facts"`
+	// Replaced and NotReplaced split the facts passed in replaces.
+	Replaced    []string `json:"replaced,omitempty"`
+	NotReplaced []string `json:"not_replaced,omitempty"`
 }
 
 type ImportFactItemResult struct {
@@ -830,6 +837,12 @@ func formatStoreFactResult(result StoreFactResult) string {
 	if result.ValidUntil != "" {
 		lines = append(lines, "valid_until: "+result.ValidUntil)
 	}
+	if len(result.Replaced) > 0 {
+		lines = append(lines, "replaced: "+strings.Join(result.Replaced, ", "))
+	}
+	if len(result.NotReplaced) > 0 {
+		lines = append(lines, "not_replaced: "+strings.Join(result.NotReplaced, ", "))
+	}
 	if result.SubjectDecision != "" {
 		lines = append(lines, "subject_decision: "+result.SubjectDecision)
 	}
@@ -881,7 +894,7 @@ const maxDuplicatePreflightCandidates = 1000
 // search then covers the rest. The result is inconclusive when that window is also
 // full or its search fails. An error of the first search is returned for the
 // caller's fail-open handling.
-func (s *Server) duplicatePreflight(ctx context.Context, vec []float32, namespace, fact string) (duplicate *RelatedFactCandidate, related []RelatedFactCandidate, inconclusive bool, err error) {
+func (s *Server) duplicatePreflight(ctx context.Context, vec []float32, namespace, fact string, replaces []string) (duplicate *RelatedFactCandidate, related []RelatedFactCandidate, inconclusive bool, err error) {
 	low := s.dedupThreshold
 	filters := activeMemoryFilters(s.buildFilters(nil, namespace))
 	for attempt, limit := range []int{lifecycleCandidateLimit(relatedFactResultLimit), maxDuplicatePreflightCandidates} {
@@ -889,7 +902,7 @@ func (s *Server) duplicatePreflight(ctx context.Context, vec []float32, namespac
 		if err != nil {
 			return nil, nil, attempt > 0, err
 		}
-		duplicate, related = selectRelatedCandidates(fact, activeSearchPoints(points), s.relatedFactLow, s.dedupThreshold, relatedFactResultLimit)
+		duplicate, related = selectRelatedCandidates(fact, withoutPoints(activeSearchPoints(points), replaces), s.relatedFactLow, s.dedupThreshold, relatedFactResultLimit)
 		if duplicate != nil || len(points) < limit {
 			return duplicate, related, false, nil
 		}
@@ -922,6 +935,22 @@ func (s *Server) storeFact(ctx context.Context, req mcp.CallToolRequest) (*mcp.C
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
+	replaces, err := factIDsParam(args, "replaces", pointID)
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	if len(replaces) > 0 {
+		if !parsedLifecycle.Present {
+			parsedLifecycle.Present, parsedLifecycle.Input.State = true, lifecycle.Current
+		}
+		if parsedLifecycle.Input.State != lifecycle.Current {
+			return mcp.NewToolResultError("only a current fact can replace other facts"), nil
+		}
+		parsedLifecycle.Input.Supersedes = append(parsedLifecycle.Input.Supersedes, replaces...)
+		if len(parsedLifecycle.Input.Supersedes) > maxLifecycleRelations {
+			return mcp.NewToolResultError(fmt.Sprintf("supersedes and replaces must contain at most %d entries together", maxLifecycleRelations)), nil
+		}
+	}
 	var targetLifecycle lifecycle.View
 	if parsedLifecycle.Present {
 		targetLifecycle, err = lifecycle.NormalizeInput(pointID, parsedLifecycle.Input)
@@ -951,22 +980,32 @@ func (s *Server) storeFact(ctx context.Context, req mcp.CallToolRequest) (*mcp.C
 		validUntil = time.Now().UTC().AddDate(0, 0, s.temporaryFactDays).Format(utcCalendarDateLayout)
 	}
 
+	if len(replaces) > 0 && validUntil != "" && isExpired(map[string]interface{}{"valid_until": validUntil}) {
+		return mcp.NewToolResultError("an expired fact cannot replace other facts"), nil
+	}
+
 	vec, err := embeddings.Embed(ctx, s.embed, fact, embeddings.FactPassage)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("embedding failed: %v", err)), nil
 	}
 
-	unlockMutation := s.lockFactMutations(namespace)
+	unlockMutation, replaced, problem := s.lockReplacedFacts(ctx, pointID, replaces, namespace)
+	if problem != "" {
+		return mcp.NewToolResultError(problem + "; nothing was stored"), nil
+	}
 	defer unlockMutation()
 
 	if check, message := s.checkDeterministicPoint(ctx, pointID); check != deterministicPointAvailable {
+		if len(replaces) > 0 && check == deterministicPointCollision {
+			message += "; no fact was replaced: if the stored fact is current, call replace_facts with this point_id"
+		}
 		result := StoreFactResult{Status: string(check), Stored: false, PointID: pointID, Message: message, RelatedFacts: []RelatedFactCandidate{}}
 		toolResult := mcp.NewToolResultStructured(result, formatStoreFactResult(result))
 		toolResult.IsError = true
 		return toolResult, nil
 	}
 
-	duplicate, _, inconclusive, dedupErr := s.duplicatePreflight(ctx, vec, namespace, fact)
+	duplicate, _, inconclusive, dedupErr := s.duplicatePreflight(ctx, vec, namespace, fact, replaces)
 	if inconclusive {
 		return mcp.NewToolResultError("duplicate preflight inconclusive; candidate limit reached"), nil
 	}
@@ -982,7 +1021,7 @@ func (s *Server) storeFact(ctx context.Context, req mcp.CallToolRequest) (*mcp.C
 	if relatedErr != nil {
 		slog.Warn("related fact search failed", "error", relatedErr)
 	} else {
-		relatedCandidates = activeSearchPoints(relatedCandidates)
+		relatedCandidates = withoutPoints(activeSearchPoints(relatedCandidates), replaces)
 		var relatedDuplicate *RelatedFactCandidate
 		relatedDuplicate, relatedFacts = selectRelatedCandidates(fact, relatedCandidates, s.relatedFactLow, s.dedupThreshold, relatedFactResultLimit)
 		if duplicate == nil {
@@ -991,10 +1030,15 @@ func (s *Server) storeFact(ctx context.Context, req mcp.CallToolRequest) (*mcp.C
 	}
 
 	if duplicate != nil {
+		message := expiryHint(duplicate.ValidUntil)
+		if len(replaces) > 0 {
+			hint := "no fact was replaced: if the duplicate is right, call replace_facts with its point_id as new_point_id"
+			message = strings.Join(slices.DeleteFunc([]string{message, hint}, func(part string) bool { return part == "" }), "; ")
+		}
 		result := StoreFactResult{
 			Status:       "duplicate",
 			Stored:       false,
-			Message:      expiryHint(duplicate.ValidUntil),
+			Message:      message,
 			Duplicate:    duplicate,
 			RelatedFacts: relatedFacts,
 		}
@@ -1052,6 +1096,18 @@ func (s *Server) storeFact(ctx context.Context, req mcp.CallToolRequest) (*mcp.C
 	}
 	if temporary {
 		result.ValidUntil = validUntil
+	}
+	if lifecycle.IsCurrentTruth(lifecycleView(pointID, payload), isExpired(payload)) {
+		result.Message = relatedFactHint(relatedFacts, pointID)
+	}
+	if len(replaced) > 0 {
+		// The new fact is stored, so a cancelled request must not stop halfway.
+		replaceCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replaceTimeout)
+		defer cancel()
+		result.Replaced, result.NotReplaced = s.supersedeFacts(replaceCtx, pointID, replaced)
+		if message := notReplacedMessage(result.NotReplaced, pointID); message != "" {
+			result.Message = message
+		}
 	}
 	return mcp.NewToolResultStructured(result, formatStoreFactResult(result)), nil
 }
@@ -1696,7 +1752,7 @@ func (s *Server) importFacts(ctx context.Context, req mcp.CallToolRequest) (*mcp
 			// store_fact semantics. Search failures preserve the existing
 			// fail-open import behavior, while a saturated non-blocking window
 			// is inconclusive.
-			duplicate, related, inconclusive, _ := s.duplicatePreflight(ctx, candidate.vector, candidate.namespace, candidate.text)
+			duplicate, related, inconclusive, _ := s.duplicatePreflight(ctx, candidate.vector, candidate.namespace, candidate.text, nil)
 			if inconclusive {
 				outcome.Status = "inconclusive"
 				outcome.Message = "duplicate preflight candidate limit reached"

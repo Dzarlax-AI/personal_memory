@@ -3,6 +3,17 @@ title: What's new
 description: Unreleased context-correctness improvements and upgrade notes.
 ---
 
+## Unreleased: replacing facts
+
+- `store_fact` accepts `replaces`, a list of facts that the new one makes untrue.
+  They become `superseded` and leave default recall, but keep their text in history.
+- The new `replace_facts` tool does the same for a fact that is already stored.
+- When `store_fact` finds a related current fact, the response explains how to
+  replace it. Nothing is replaced automatically.
+
+If your MCP gateway approves tools by schema, approve `replace_facts` and review
+`store_fact` again after upgrading.
+
 ## Unreleased: temporary facts
 
 - `store_fact` accepts `temporary=true` for releases, open pull requests, and

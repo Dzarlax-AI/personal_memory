@@ -2,7 +2,7 @@
 title: MCP tools
 ---
 
-Memory writes: `store_fact`, `update_fact`, `set_fact_lifecycle`, `verify_fact`, `delete_fact`, `forget_old`, and `import_facts`.
+Memory writes: `store_fact`, `update_fact`, `set_fact_lifecycle`, `verify_fact`, `replace_facts`, `delete_fact`, `forget_old`, and `import_facts`.
 
 Memory reads: `recall_facts`, `list_facts`, `find_related`, `review_memory`, `get_stats`, `list_tags`, and `export_facts`.
 
@@ -93,6 +93,23 @@ A fact with an end date, even an expired one, still blocks storing a near copy. 
 that case `message` in the `store_fact` response gives the date and says how to
 update the stored fact with `update_fact`.
 
+## Replacing a fact
+
+When something changed, store the new fact with `replaces`, a list of the `point_id`
+values that are no longer true. The old facts become `superseded`: default recall
+stops returning them, while `lifecycle_mode=history` still does. The response lists
+them in `replaced`.
+
+If the new fact is already stored, call `replace_facts` with `new_point_id` and
+`old_point_ids`. `store_fact` suggests this in `message` when it finds a related
+current fact. Similar facts can both be right, so compare the texts first.
+
+If `not_replaced` is present, the new fact is stored but those old facts were not
+confirmed as replaced. Call `replace_facts` with their IDs; repeating it is safe.
+
+Use `update_fact` instead to correct the wording of a fact: it does not keep the old
+text. `supersedes` records only a link and leaves the old fact current.
+
 ## Fact verification
 
 An old fact is not necessarily wrong, but it may be out of date. When the operator
@@ -109,7 +126,8 @@ Facts in namespaces without a period are never marked. The mark is a hint: it do
 After checking a marked fact against its source:
 
 - if it is still true, call `verify_fact` with its `point_id`;
-- if it changed, call `update_fact`;
+- if it changed, store the new fact with `replaces`, or call `update_fact` if the old
+  text is not worth keeping;
 - if you cannot check it, tell the user how old it is.
 
 `verify_fact` changes only `verified_at` and accepts only valid, unexpired current

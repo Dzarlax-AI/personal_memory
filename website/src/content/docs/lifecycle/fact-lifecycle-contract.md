@@ -94,6 +94,21 @@ Lifecycle transitions are explicit, reversible, and idempotent. Reapplying the s
 
 Changing a lifecycle state does not automatically create, edit, or validate the related points. It also does not infer reciprocal relationships.
 
+## Replacing facts
+
+`store_fact(replaces=[...])` and `replace_facts(new_point_id, old_point_ids)` are the only operations that create both sides of a relationship. The client names the old facts; the server never replaces a fact because it is similar.
+
+- Each old fact becomes `superseded` with `superseded_by` set to the new fact and `canonical=false`. Its text, provenance, `verified_at`, `permanent`, and all other fields stay unchanged.
+- The new fact gains the old IDs in `supersedes`. It must be valid, `current`, active, and unexpired. If it expires later, the old facts stay superseded, so do not replace a lasting fact with a temporary one.
+- Old facts must exist and be valid, `current`, and active. They may be expired or in another namespace. A fact already superseded by the same new fact is accepted, so a call can be repeated.
+- At most 20 facts can be replaced in one call.
+
+Every ID is checked before the first write; one unsuitable ID rejects the whole call. The link on the new fact is written first. If an old fact then cannot be updated, the new fact stays, the server still tries the others within a 30-second limit, and the response lists the unconfirmed ones in `not_replaced`. Repeat `replace_facts` with those IDs.
+
+A fact listed in `replaces` does not block the new one as a duplicate. If another stored fact does, nothing is written or replaced.
+
+A fact that was already replaced cannot replace its successor. When an earlier value becomes true again, store it with `replaces` and different wording, for example with the date.
+
 ## Retention and expiry
 
 `permanent=true` is retention-only: lifecycle-aware maintenance treats the fact as protected. It does not make the fact current, canonical, valid, verified, or visible in default context. Direct age-only deletion through `forget_old` is deprecated and refused.
@@ -172,7 +187,7 @@ Deployment remains read-only and performs no startup migration. Existing payload
 
 `store_fact` and `update_fact` accept optional lifecycle inputs. Omitting every lifecycle input preserves the legacy-compatible store behavior and the existing update metadata respectively. Supplying any lifecycle input constructs a complete explicit target: the state defaults to `current`, canonical defaults to false, relationships default to empty, and omitted provenance or verification metadata is absent.
 
-`set_fact_lifecycle` is the metadata-only transition path. It requires an exact numeric or UUID point ID, never performs semantic target selection, and never calls the embedding service. The request describes a complete target lifecycle view. Qdrant updates are restricted to lifecycle keys, so text, vectors, recall counters, and unrelated payload fields are not rewritten. Changing a state does not infer or maintain reciprocal relationships.
+`set_fact_lifecycle` is the metadata-only transition path. It requires an exact numeric or UUID point ID, never performs semantic target selection, and never calls the embedding service. The request describes a complete target lifecycle view. Qdrant updates are restricted to lifecycle keys, so text, vectors, recall counters, and unrelated payload fields are not rewritten. Changing a state does not infer or maintain reciprocal relationships. `supersedes` on `store_fact` also records only the link and leaves the old fact current; see [Replacing facts](#replacing-facts).
 
 `update_fact` assigns a new point ID when the text or namespace changes. Before deleting the old point it rewrites that ID in `supersedes` and `superseded_by` of every active fact, in any namespace, and reports `relinked_facts`. Quarantined facts are left unchanged, because their payload is bound to a maintenance manifest; they are listed in `quarantined_facts_not_relinked`. If references cannot be read, nothing is written. If rewriting fails partway, the server restores the rewritten references, removes the new fact, and asks for a retry. If that undo also fails, both facts are kept and the error names them; delete neither until the references are repaired. A maintenance manifest created before the rewrite no longer matches relinked facts, so run `analyze` again. `delete_fact` does not change references to the deleted fact.
 

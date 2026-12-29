@@ -95,7 +95,7 @@ type reviewOptions struct {
 
 func reviewMemoryTool() mcp.Tool {
 	return mcp.NewTool("review_memory",
-		mcp.WithDescription("List stored facts worth cleaning up. Read-only: it never changes facts and runs no AI model. Call it without kind for counts, then with a kind for details. Use it when the user asks to check, clean up or tidy memory. Judge each candidate by its text: similar facts can both be right, and unused facts can still matter. Propose the changes to the user and apply only the confirmed ones by point_id with update_fact, set_fact_lifecycle or delete_fact; for unverified facts that are still true, use verify_fact."),
+		mcp.WithDescription("List stored facts worth cleaning up. Read-only: it never changes facts and runs no AI model. Call it without kind for counts, then with a kind for details. Use it when the user asks to check, clean up or tidy memory. Judge each candidate by its text: similar facts can both be right, and unused facts can still matter. Propose the changes to the user and apply only the confirmed ones by point_id with update_fact, replace_facts, set_fact_lifecycle or delete_fact; for unverified facts that are still true, use verify_fact."),
 		mcp.WithOutputSchema[ReviewMemoryResult](),
 		mcp.WithReadOnlyHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(false),
