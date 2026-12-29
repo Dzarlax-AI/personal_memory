@@ -146,6 +146,8 @@ The Qdrant client unmarshals `id` into `interface{}` and converts to string with
 | `VIZ_PROXY_SECRET` | — | Required only when `ENABLE_VIZ=true`; Traefik overwrites the trusted proxy header after ForwardAuth. |
 | `CACHE_TTL` | `60` | Search cache TTL in seconds |
 | `VERIFY_AFTER_DAYS` | — | `namespace=days` pairs after which facts need verification, e.g. `work=90,tech=180`; empty disables the marks |
+| `VERIFY_PERMANENT_AFTER_DAYS` | — | The same for permanent facts; empty never marks them |
+| `TEMPORARY_FACT_DAYS` | `90` | Days until a fact stored with `temporary=true` expires |
 | `DEDUP_THRESHOLD` | `0.97` | Cosine similarity for dedup |
 | `RELATED_FACT_LOW` | `0.60` | Minimum cosine similarity for related-fact candidates |
 | `CONTRADICTION_LOW` | — | Deprecated fallback for `RELATED_FACT_LOW` for one deprecation window; ignored when the new variable is set |
@@ -185,7 +187,7 @@ Never hardcode credentials. Use `.env` file (excluded from git).
 
 ### memory/review.go
 - `review_memory` never writes, embeds, calls a model, or counts recalls. The calling client judges the candidates and applies confirmed changes with the existing tools by `point_id`
-- `needs_verification` in recall and `kind=unverified` in review are computed on read from `VERIFY_AFTER_DAYS` (`internal/memory/verification.go`); they skip permanent facts and never change rank, visibility, or lifecycle state; Viz marks the same facts through `WithVerificationCheck`
+- `needs_verification` in recall and `kind=unverified` in review are computed on read from `VERIFY_AFTER_DAYS` and, for permanent facts, `VERIFY_PERMANENT_AFTER_DAYS` (`internal/memory/verification.go`); they never change rank, visibility, or lifecycle state; Viz marks the same facts through `WithVerificationCheck`
 - `similar` compares stored vectors pairwise from the mutation-match threshold upwards. Above 3,000 unexpired facts it refuses instead of returning a partial comparison; counts then report `similar: null`
 
 ### contextcatalog/ and memory/project_registration.go

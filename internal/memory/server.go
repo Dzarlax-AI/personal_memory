@@ -32,9 +32,13 @@ type Server struct {
 	relatedFactLow         float64
 	mutationMatchThreshold float64
 	verifyAfterDays        map[string]int
-	factMutationMu         [mutationStripeCount]sync.Mutex
-	recallCounterMu        sync.Mutex
-	recallCounter          *recallCounter
+
+	verifyPermanentAfterDays map[string]int
+	temporaryFactDays        int
+
+	factMutationMu  [mutationStripeCount]sync.Mutex
+	recallCounterMu sync.Mutex
+	recallCounter   *recallCounter
 }
 
 const mutationStripeCount = 64
@@ -185,6 +189,8 @@ const (
 	maxTags                 = 100
 	maxTagBytes             = 255
 	relatedFactResultLimit  = 3
+
+	defaultTemporaryFactDays = 90
 )
 
 var validPointIDPattern = regexp.MustCompile(`^(?:[0-9]+|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$`)
@@ -198,7 +204,14 @@ func NewServer(qc *qdrant.Client, ec embeddings.Embedder, cache *Cache, user str
 		dedupThreshold:         dedupThreshold,
 		relatedFactLow:         relatedFactLow,
 		mutationMatchThreshold: mutationMatchThreshold,
+		temporaryFactDays:      defaultTemporaryFactDays,
 	}
+}
+
+// ConfigureTemporaryFacts sets how many days a fact stored as temporary stays
+// valid. Call it before serving.
+func (s *Server) ConfigureTemporaryFacts(days int) {
+	s.temporaryFactDays = days
 }
 
 // RegisterTools registers all memory MCP tools on the given MCP server.
@@ -221,6 +234,7 @@ func (s *Server) RegisterTools(srv *server.MCPServer) {
 		mcp.WithString("namespace", mcp.Description("Namespace (default: default)")),
 		mcp.WithBoolean("permanent", mcp.Description("Never deleted by forget_old")),
 		mcp.WithString("valid_until", mcp.Description("ISO date after which fact expires")),
+		mcp.WithBoolean("temporary", mcp.Description("Set true for a record that is true only at this moment: a release, build or commit identifiers, an open PR, an interim status. The server sets valid_until, after which recall no longer returns the fact. Leave it out for decisions, rules, preferences and how things are built. Cannot be combined with permanent or valid_until")),
 		mcp.WithString("lifecycle_state", mcp.Description("Optional explicit lifecycle state")),
 		mcp.WithBoolean("canonical", mcp.Description("Current-only authority hint")),
 		mcp.WithString("provenance_source", mcp.Description("Non-empty provenance source")),
@@ -716,13 +730,15 @@ func (s *Server) mutationTarget(ctx context.Context, args map[string]interface{}
 // --- Tool implementations ---
 
 type StoreFactResult struct {
-	SubjectDecision string                 `json:"subject_decision,omitempty"`
-	Status          string                 `json:"status"`
-	Stored          bool                   `json:"stored"`
-	PointID         string                 `json:"point_id,omitempty"`
-	Message         string                 `json:"message,omitempty"`
-	Duplicate       *RelatedFactCandidate  `json:"duplicate,omitempty"`
-	RelatedFacts    []RelatedFactCandidate `json:"related_facts"`
+	SubjectDecision string `json:"subject_decision,omitempty"`
+	Status          string `json:"status"`
+	Stored          bool   `json:"stored"`
+	PointID         string `json:"point_id,omitempty"`
+	Message         string `json:"message,omitempty"`
+	// ValidUntil is the expiry the server chose for a temporary fact.
+	ValidUntil   string                 `json:"valid_until,omitempty"`
+	Duplicate    *RelatedFactCandidate  `json:"duplicate,omitempty"`
+	RelatedFacts []RelatedFactCandidate `json:"related_facts"`
 }
 
 type ImportFactItemResult struct {
@@ -797,6 +813,9 @@ func formatStoreFactResult(result StoreFactResult) string {
 	}
 	if result.Message != "" {
 		lines = append(lines, "message: "+result.Message)
+	}
+	if result.ValidUntil != "" {
+		lines = append(lines, "valid_until: "+result.ValidUntil)
 	}
 	if result.SubjectDecision != "" {
 		lines = append(lines, "subject_decision: "+result.SubjectDecision)
@@ -908,6 +927,16 @@ func (s *Server) storeFact(ctx context.Context, req mcp.CallToolRequest) (*mcp.C
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
+	temporary, err := boolValue(args, "temporary", false)
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	if temporary {
+		if permanent || validUntil != "" {
+			return mcp.NewToolResultError("temporary cannot be combined with permanent or valid_until"), nil
+		}
+		validUntil = time.Now().UTC().AddDate(0, 0, s.temporaryFactDays).Format(utcCalendarDateLayout)
+	}
 
 	vec, err := embeddings.Embed(ctx, s.embed, fact, embeddings.FactPassage)
 	if err != nil {
@@ -1006,6 +1035,9 @@ func (s *Server) storeFact(ctx context.Context, req mcp.CallToolRequest) (*mcp.C
 		Stored:          true,
 		PointID:         pointID,
 		RelatedFacts:    relatedFacts,
+	}
+	if temporary {
+		result.ValidUntil = validUntil
 	}
 	return mcp.NewToolResultStructured(result, formatStoreFactResult(result)), nil
 }

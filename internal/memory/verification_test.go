@@ -20,7 +20,7 @@ func daysAgo(days int) string {
 
 func TestVerificationOverdue(t *testing.T) {
 	s := &Server{}
-	s.ConfigureVerification(map[string]int{"work": 90, "default": 90})
+	s.ConfigureVerification(map[string]int{"work": 90, "default": 90}, map[string]int{"tech": 180})
 	now := time.Date(2026, 6, 30, 12, 0, 0, 0, time.UTC)
 	for name, test := range map[string]struct {
 		payload map[string]any
@@ -35,6 +35,10 @@ func TestVerificationOverdue(t *testing.T) {
 		"missing namespace":          {map[string]any{"created_at": "2026-01-01T00:00:00"}, true, 180},
 		"namespace without a period": {map[string]any{"namespace": "personal", "created_at": "2020-01-01T00:00:00Z"}, false, 0},
 		"permanent":                  {map[string]any{"namespace": "work", "permanent": true, "created_at": "2020-01-01T00:00:00Z"}, false, 0},
+		"permanent past its period":  {map[string]any{"namespace": "tech", "permanent": true, "created_at": "2025-12-31T12:00:00Z"}, true, 181},
+		"permanent within period":    {map[string]any{"namespace": "tech", "permanent": true, "created_at": "2026-01-01T12:00:00Z"}, false, 180},
+		"permanent, expired":         {map[string]any{"namespace": "tech", "permanent": true, "created_at": "2020-01-01T00:00:00Z", "valid_until": "2026-06-29"}, false, 0},
+		"only permanent has period":  {map[string]any{"namespace": "tech", "created_at": "2020-01-01T00:00:00Z"}, false, 0},
 		"updated recently":           {map[string]any{"namespace": "work", "created_at": "2020-01-01T00:00:00Z", "updated_at": "2026-06-20T12:00:00Z"}, false, 10},
 		"verified recently":          {map[string]any{"namespace": "work", "created_at": "2020-01-01T00:00:00Z", "verified_at": "2026-06-30T14:00:00+02:00"}, false, 0},
 		"old verification, new text": {map[string]any{"namespace": "work", "verified_at": "2020-01-01T00:00:00Z", "updated_at": "2026-06-20T12:00:00Z"}, false, 10},
@@ -64,7 +68,7 @@ func TestRecallMarksFactsWithoutReordering(t *testing.T) {
 	es := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`[[0.1,0.2]]`)) }))
 	defer es.Close()
 	s := NewServer(qdrant.NewClient(qs.URL, "memory"), embeddings.NewClient(es.URL), NewCache(time.Minute), "test", .97, .60, .90)
-	s.ConfigureVerification(map[string]int{"work": 90})
+	s.ConfigureVerification(map[string]int{"work": 90}, nil)
 
 	response, err := s.recallFacts(context.Background(), toolRequest(map[string]any{"query": "q", "lifecycle_mode": "include_all"}))
 	if err != nil || response.IsError {
@@ -113,7 +117,7 @@ func TestReviewListsUnverifiedFacts(t *testing.T) {
 		t.Fatal("unverified must fail when no periods are configured")
 	}
 
-	s.ConfigureVerification(map[string]int{"work": 90})
+	s.ConfigureVerification(map[string]int{"work": 90}, nil)
 	if got, _ := review(t, s, nil); got.Counts.Unverified == nil || *got.Counts.Unverified != 3 {
 		t.Fatalf("counts = %+v", got.Counts)
 	}
@@ -127,6 +131,15 @@ func TestReviewListsUnverifiedFacts(t *testing.T) {
 	}
 	if !strings.Contains(text, "not confirmed for 300 days") {
 		t.Errorf("text = %s", text)
+	}
+
+	s.ConfigureVerification(nil, map[string]int{"work": 180})
+	got, _ = review(t, s, map[string]any{"kind": "unverified"})
+	if len(got.Items) != 1 || got.Items[0].Facts[0].PointID != "6" {
+		t.Fatalf("permanent items = %+v", got.Items)
+	}
+	if got, _ := review(t, s, nil); got.Counts.Unverified == nil || *got.Counts.Unverified != 1 {
+		t.Fatalf("permanent counts = %+v", got.Counts)
 	}
 }
 

@@ -100,9 +100,11 @@ Changing a lifecycle state does not automatically create, edit, or validate the 
 
 `valid_until=YYYY-MM-DD` is an exact UTC calendar date, independent of lifecycle classification. A fact remains valid through that date and expires only on a later UTC date. Store and import reject malformed explicit expiry values; legacy malformed expiry payloads are never current context, although they remain inspectable through inventory surfaces. Once expired, even a valid canonical `current` fact is excluded from current-context flows. Expired facts remain available to inventory surfaces such as list, export, stats, and Viz.
 
+`store_fact(temporary=true)` sets `valid_until` to the current UTC date plus `TEMPORARY_FACT_DAYS`. The client decides what is temporary; the server never infers it from the text. It cannot be combined with `permanent=true` or an explicit `valid_until`.
+
 ## Verification
 
-`verified_at` records when a fact was last checked. When `VERIFY_AFTER_DAYS` sets a period for the namespace, a non-permanent current fact whose latest of `created_at`, `updated_at`, and `verified_at` is older than that period needs verification. Dates more than one day in the future are ignored, both here and when `review_memory` looks for `unused` facts. `recall_facts` reports this as `needs_verification`, and `review_memory` lists it as `unverified`. The mark is computed on read, not stored; a cached recall result can carry an older mark for up to `CACHE_TTL`. It never changes the lifecycle state, rank, visibility, or retention of a fact.
+`verified_at` records when a fact was last checked. `VERIFY_AFTER_DAYS` sets a period per namespace, and `VERIFY_PERMANENT_AFTER_DAYS` does the same for permanent facts. A current fact whose latest of `created_at`, `updated_at`, and `verified_at` is older than that period needs verification. Dates more than one day in the future are ignored, both here and when `review_memory` looks for `unused` facts. `recall_facts` reports this as `needs_verification`, and `review_memory` lists it as `unverified`. The mark is computed on read, not stored; a cached recall result can carry an older mark for up to `CACHE_TTL`. It never changes the lifecycle state, rank, visibility, or retention of a fact.
 
 `verify_fact` sets only `verified_at` to the current time. It refuses facts that are not valid and current, expired facts, and quarantined facts. A legacy fact stays current after verification.
 

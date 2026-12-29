@@ -64,7 +64,7 @@ Call it without `kind` for counts, then with one of these kinds:
 | --- | --- |
 | `similar` | Pairs with close meaning, most similar first. `different_numbers` marks pairs whose versions, dates, or amounts differ. |
 | `expired` | Past `valid_until`. Recall already hides them. |
-| `unverified` | Not permanent, and neither changed nor verified within the period set for the namespace, most recalled first. Requires `VERIFY_AFTER_DAYS`. |
+| `unverified` | Neither changed nor verified within the period set for the namespace, most recalled first. Requires `VERIFY_AFTER_DAYS` or, for permanent facts, `VERIFY_PERMANENT_AFTER_DAYS`. |
 | `unused` | Not permanent, and neither changed nor recalled for `days` (90 by default), longest unused first. Dates more than one day in the future are ignored. |
 | `ungrouped` | No `primary_tag`. `suggested_primary_tags` lists the fact's tags that already group other facts in the same namespace. |
 
@@ -77,18 +77,29 @@ configured `mutation` threshold. Results are paged with `limit` (10 by default,
 at most 50) and `offset`. The comparison covers at most 3,000 unexpired facts;
 set `namespace` in a larger memory.
 
+## Temporary facts
+
+Use `store_fact` with `temporary=true` for a record that is true only at the
+moment: a release, build identifiers, an open pull request, an interim status.
+The server sets `valid_until` to `TEMPORARY_FACT_DAYS` from today and returns it.
+After that date recall no longer returns the fact in any mode. `list_facts`,
+`export_facts`, and Viz still show it, and `review_memory` lists it as `expired`.
+
+Leave it out for decisions, rules, preferences, and how things are built.
+`temporary` cannot be combined with `permanent` or `valid_until`.
+
 ## Fact verification
 
 An old fact is not necessarily wrong, but it may be out of date. When the operator
-sets `VERIFY_AFTER_DAYS`, `recall_facts` adds two fields to a current fact that was
-neither changed nor verified within the period of its namespace:
+sets `VERIFY_AFTER_DAYS`, or `VERIFY_PERMANENT_AFTER_DAYS` for permanent facts,
+`recall_facts` adds two fields to a current fact that was neither changed nor
+verified within the period of its namespace:
 
 - `needs_verification`: always `true` when present;
 - `days_since_confirmed`: days since the latest of `created_at`, `updated_at`, and
   `verified_at`.
 
-Facts in other namespaces and permanent facts are never marked. The mark is a hint:
-it does not change rank, visibility, or the stored fact.
+Facts in namespaces without a period are never marked. The mark is a hint: it does not change rank, visibility, or the stored fact.
 
 After checking a marked fact against its source:
 

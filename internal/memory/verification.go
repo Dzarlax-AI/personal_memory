@@ -23,21 +23,28 @@ type VerifyFactResult struct {
 }
 
 // ConfigureVerification sets after how many days a fact of a namespace needs
-// verification. Facts of other namespaces never do. Call it before serving.
-func (s *Server) ConfigureVerification(daysByNamespace map[string]int) {
+// verification. Permanent facts have their own periods, because standing rules
+// change more slowly. Facts of namespaces without a period never need it. Call
+// it before serving.
+func (s *Server) ConfigureVerification(daysByNamespace, permanentDaysByNamespace map[string]int) {
 	s.verifyAfterDays = daysByNamespace
+	s.verifyPermanentAfterDays = permanentDaysByNamespace
+}
+
+func (s *Server) verificationConfigured() bool {
+	return len(s.verifyAfterDays) > 0 || len(s.verifyPermanentAfterDays) > 0
 }
 
 // verificationOverdue returns the days since a fact was last changed or
-// verified, and whether that exceeds the period of its namespace. Permanent
-// facts are standing rules and are not tracked. Expired facts need a new expiry
-// date first, so they are not tracked either.
+// verified, and whether that exceeds its period. Expired facts need a new
+// expiry date first, so they are not tracked.
 func (s *Server) verificationOverdue(payload map[string]interface{}, now time.Time) (int, bool) {
-	period, tracked := s.verifyAfterDays[NormalizeNamespace(stringFromPayload(payload["namespace"]))]
-	if !tracked {
-		return 0, false
+	periods := s.verifyAfterDays
+	if permanent, _ := payload["permanent"].(bool); permanent {
+		periods = s.verifyPermanentAfterDays
 	}
-	if permanent, _ := payload["permanent"].(bool); permanent || factExpiredAt(payload, now) {
+	period, tracked := periods[NormalizeNamespace(stringFromPayload(payload["namespace"]))]
+	if !tracked || factExpiredAt(payload, now) {
 		return 0, false
 	}
 	confirmed := latestFactTime(payload, now, "created_at", "updated_at", "verified_at")
