@@ -67,6 +67,21 @@ func (s *Server) NeedsVerification(pointID string, payload map[string]interface{
 	return s.verificationOverdue(payload, time.Now())
 }
 
+// verificationMark is the text form of needs_verification.
+func verificationMark(days int) string {
+	return fmt.Sprintf(" [needs verification: %d days]", days)
+}
+
+// operationalSummary describes the lifecycle of an operational fact and marks
+// it when it needs verification.
+func (s *Server) operationalSummary(fact lifecycleOperationalPoint, now time.Time) string {
+	summary := formatLifecycleView(fact.view)
+	if days, overdue := s.verificationOverdue(fact.point.Payload, now); overdue {
+		summary += verificationMark(days)
+	}
+	return summary
+}
+
 // latestFactTime returns the newest readable date among keys, or zero.
 func latestFactTime(payload map[string]interface{}, now time.Time, keys ...string) time.Time {
 	var latest time.Time

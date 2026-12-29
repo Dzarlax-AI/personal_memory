@@ -54,6 +54,13 @@ services:
       OAUTH_ENABLED: "false"
       ENABLE_RAG: "false"
       ENABLE_VIZ: "false"
+      # Days after which facts of a namespace should be checked again, for
+      # example "work=90,tech=180". Empty turns the marks off.
+      VERIFY_AFTER_DAYS: ""
+      # The same for permanent facts. Empty never marks them.
+      VERIFY_PERMANENT_AFTER_DAYS: ""
+      # Days until a fact stored as temporary expires.
+      TEMPORARY_FACT_DAYS: "90"
     ports:
       - "127.0.0.1:8000:8000"
     healthcheck:
