@@ -324,8 +324,12 @@ func TestOperationalContextMarksFactsNeedingVerification(t *testing.T) {
 					if line == "" {
 						t.Fatalf("%s: fact %q missing: %s", surface, fact, text)
 					}
-					if got, want := strings.Contains(line, "[needs verification: 200 days]"), slices.Contains(test.marked, fact); got != want {
+					want := slices.Contains(test.marked, fact)
+					if got := strings.Contains(line, "[needs verification"); got != want {
 						t.Errorf("%s: %q marked=%v, want %v: %s", surface, fact, got, want, line)
+					}
+					if want && !strings.Contains(line, "[needs verification: 200 days]") {
+						t.Errorf("%s: %q has the wrong age: %s", surface, fact, line)
 					}
 				}
 			}

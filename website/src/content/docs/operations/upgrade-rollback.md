@@ -29,6 +29,8 @@ docker compose pull
 docker compose up -d memory-qdrant memory-embeddings
 ```
 
+If you changed `VERIFY_AFTER_DAYS`, `VERIFY_PERMANENT_AFTER_DAYS`, or `TEMPORARY_FACT_DAYS`, copy your values from `compose.previous.yaml` into `compose.yaml` before starting `memory-mcp`.
+
 Use `amd64` instead of `arm64` on Intel/AMD. Observe TEI as described in [Installation](../../getting-started/installation/), then start the application:
 
 ```bash
