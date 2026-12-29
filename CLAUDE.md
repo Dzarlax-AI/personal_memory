@@ -75,7 +75,7 @@ integrationbundle/         — embedded manifest/policy/templates, validated ren
 ## MCP Tools
 
 ### Writing
-- `store_fact(fact, tags?, primary_tag?, namespace?, permanent?, valid_until?, lifecycle_state?, ...)` — embed and save a fact; optional lifecycle inputs create a validated explicit target
+- `store_fact(fact, tags?, primary_tag?, namespace?, permanent?, valid_until?, temporary?, lifecycle_state?, ...)` — embed and save a fact; optional lifecycle inputs create a validated explicit target
 - `update_fact(old_query, new_fact, valid_until?, lifecycle_state?, ...)` — find by similarity or exact ID, replace text, and preserve or explicitly replace lifecycle metadata; an empty `valid_until` removes the expiry date
 - `set_fact_lifecycle(point_id, lifecycle_state, ...)` — replace validated lifecycle metadata by exact ID without re-embedding
 - `verify_fact(point_id)` — record that a valid, unexpired current fact was checked; changes only `verified_at`
@@ -146,6 +146,8 @@ The Qdrant client unmarshals `id` into `interface{}` and converts to string with
 | `VIZ_PROXY_SECRET` | — | Required only when `ENABLE_VIZ=true`; Traefik overwrites the trusted proxy header after ForwardAuth. |
 | `CACHE_TTL` | `60` | Search cache TTL in seconds |
 | `VERIFY_AFTER_DAYS` | — | `namespace=days` pairs after which facts need verification, e.g. `work=90,tech=180`; empty disables the marks |
+| `VERIFY_PERMANENT_AFTER_DAYS` | — | The same for permanent facts; empty never marks them |
+| `TEMPORARY_FACT_DAYS` | `90` | Days until a fact stored with `temporary=true` expires |
 | `DEDUP_THRESHOLD` | `0.97` | Cosine similarity for dedup |
 | `RELATED_FACT_LOW` | `0.60` | Minimum cosine similarity for related-fact candidates |
 | `CONTRADICTION_LOW` | — | Deprecated fallback for `RELATED_FACT_LOW` for one deprecation window; ignored when the new variable is set |
@@ -174,7 +176,7 @@ Never hardcode credentials. Use `.env` file (excluded from git).
 - New point IDs are deterministic from namespace + exact text; legacy numeric/text-only IDs are handled on read and by the standalone migration
 - TEI and Qdrant accessed via Docker network (no auth needed)
 - Similarity scores are cosine proximity, not contradiction or entailment probability. Duplicate, related, disputed, and superseded are distinct concepts; inspect structured related candidates semantically before acting on them.
-- `store_fact` returns `status`, `stored`, optional `point_id`/`duplicate`, and `related_facts`; `find_related` returns `count` and `related_facts`. Candidates include text, score, namespace, tags, and normalized lifecycle metadata, with a text fallback for older clients.
+- `store_fact` returns `status`, `stored`, optional `point_id`/`duplicate`, `valid_until` for a temporary fact, and `related_facts`; `find_related` returns `count` and `related_facts`. Candidates include text, score, namespace, tags, and normalized lifecycle metadata, with a text fallback for older clients.
 - Duplicate prevention is unchanged except that a valid superseded fact does not block a new current fact. Related-fact feedback does not auto-supersede, classify disputes, or invoke an LLM.
 - `recall_facts` defaults to valid, non-expired current facts; payloads with no lifecycle fields are legacy current. `history`, `as_of`, and `include_all` expose every valid, non-expired state and mark disputed facts uncertain. `as_of` changes only the expiry reference and does not reconstruct historical intervals. Operational context remains current-only.
 - Structured recall results expose `semantic_score`/`semantic_rank`, lifecycle-adjusted `final_rank`, normalized lifecycle, decision, safe reason codes, and `point_id`; the text fallback omits point IDs and lifecycle relationship IDs. Lifecycle ranking uses a bounded semantic candidate pool. A canonical current fact enters the preferred tier, ahead of all ordinary current facts, only when it is in that pool and within `lifecycle.CanonicalPreferenceMargin` (0.02 cosine) of the best current match; otherwise it shares the ordinary tier, which is ordered by similarity. Vector scores never change. Recall cache identity includes lifecycle mode and the applicable `as_of` date.
@@ -185,7 +187,7 @@ Never hardcode credentials. Use `.env` file (excluded from git).
 
 ### memory/review.go
 - `review_memory` never writes, embeds, calls a model, or counts recalls. The calling client judges the candidates and applies confirmed changes with the existing tools by `point_id`
-- `needs_verification` in recall and `kind=unverified` in review are computed on read from `VERIFY_AFTER_DAYS` (`internal/memory/verification.go`); they skip permanent facts and never change rank, visibility, or lifecycle state; Viz marks the same facts through `WithVerificationCheck`
+- `needs_verification` in recall and `kind=unverified` in review are computed on read from `VERIFY_AFTER_DAYS` and, for permanent facts, `VERIFY_PERMANENT_AFTER_DAYS` (`internal/memory/verification.go`); they never change rank, visibility, or lifecycle state; Viz marks the same facts through `WithVerificationCheck`
 - `similar` compares stored vectors pairwise from the mutation-match threshold upwards. Above 3,000 unexpired facts it refuses instead of returning a partial comparison; counts then report `similar: null`
 
 ### contextcatalog/ and memory/project_registration.go

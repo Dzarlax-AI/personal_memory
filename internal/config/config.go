@@ -60,6 +60,10 @@ type Config struct {
 	// VerifyAfterDays maps a namespace to the days after which its facts need
 	// verification. Empty disables the feature.
 	VerifyAfterDays map[string]int
+	// VerifyPermanentAfterDays is the same for permanent facts.
+	VerifyPermanentAfterDays map[string]int
+	// TemporaryFactDays is how long a fact stored as temporary stays valid.
+	TemporaryFactDays int
 
 	// Backup
 	BackupInterval time.Duration
@@ -128,9 +132,20 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	verifyAfterDays, err := parseVerifyAfterDays(os.Getenv("VERIFY_AFTER_DAYS"))
+	verifyAfterDays, err := envNamespaceDays("VERIFY_AFTER_DAYS")
 	if err != nil {
 		return nil, err
+	}
+	verifyPermanentAfterDays, err := envNamespaceDays("VERIFY_PERMANENT_AFTER_DAYS")
+	if err != nil {
+		return nil, err
+	}
+	temporaryFactDays, err := envInt("TEMPORARY_FACT_DAYS", 90)
+	if err != nil {
+		return nil, err
+	}
+	if temporaryFactDays < 1 || temporaryFactDays > maxFactPeriodDays {
+		return nil, fmt.Errorf("TEMPORARY_FACT_DAYS must be from 1 to %d", maxFactPeriodDays)
 	}
 	backupInterval, err := envDuration("BACKUP_INTERVAL_HOURS", 24*time.Hour)
 	if err != nil {
@@ -201,6 +216,9 @@ func Load() (*Config, error) {
 		relatedFactLowSource:   relatedFactLowSource,
 		MutationMatchThreshold: mutationThreshold,
 		VerifyAfterDays:        verifyAfterDays,
+
+		VerifyPermanentAfterDays: verifyPermanentAfterDays,
+		TemporaryFactDays:        temporaryFactDays,
 
 		BackupInterval: backupInterval,
 		KeepSnapshots:  keepSnapshots,
@@ -702,10 +720,11 @@ func loadRelatedFactLow() (value float64, source, warning string, err error) {
 	return 0.60, "RELATED_FACT_LOW", "", nil
 }
 
-const maxVerifyAfterDays = 3650
+const maxFactPeriodDays = 3650
 
-// parseVerifyAfterDays reads "namespace=days" pairs separated by commas.
-func parseVerifyAfterDays(value string) (map[string]int, error) {
+// envNamespaceDays reads "namespace=days" pairs separated by commas.
+func envNamespaceDays(key string) (map[string]int, error) {
+	value := os.Getenv(key)
 	if strings.TrimSpace(value) == "" {
 		return nil, nil
 	}
@@ -714,15 +733,15 @@ func parseVerifyAfterDays(value string) (map[string]int, error) {
 		// The last "=" separates the days, because a namespace may contain one.
 		separator := strings.LastIndex(pair, "=")
 		if separator < 0 {
-			return nil, fmt.Errorf("VERIFY_AFTER_DAYS must list namespace=days pairs separated by commas")
+			return nil, fmt.Errorf("%s must list namespace=days pairs separated by commas", key)
 		}
 		namespace := strings.TrimSpace(pair[:separator])
 		days, err := strconv.Atoi(strings.TrimSpace(pair[separator+1:]))
-		if namespace == "" || err != nil || days < 1 || days > maxVerifyAfterDays {
-			return nil, fmt.Errorf("VERIFY_AFTER_DAYS needs a namespace and a whole number of days from 1 to %d in every pair", maxVerifyAfterDays)
+		if namespace == "" || err != nil || days < 1 || days > maxFactPeriodDays {
+			return nil, fmt.Errorf("%s needs a namespace and a whole number of days from 1 to %d in every pair", key, maxFactPeriodDays)
 		}
 		if _, duplicate := result[namespace]; duplicate {
-			return nil, fmt.Errorf("VERIFY_AFTER_DAYS lists namespace %q more than once", namespace)
+			return nil, fmt.Errorf("%s lists namespace %q more than once", key, namespace)
 		}
 		result[namespace] = days
 	}

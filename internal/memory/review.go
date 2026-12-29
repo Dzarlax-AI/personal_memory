@@ -101,7 +101,7 @@ func reviewMemoryTool() mcp.Tool {
 		mcp.WithDestructiveHintAnnotation(false),
 		mcp.WithIdempotentHintAnnotation(true),
 		mcp.WithOpenWorldHintAnnotation(false),
-		mcp.WithString("kind", mcp.Description("similar: pairs that may repeat or contradict each other; expired: past valid_until; unverified: not permanent and not changed or verified within the period the operator set for the namespace, most recalled first; unused: not permanent, not changed and not recalled for a long time; ungrouped: no primary_tag. Omit for counts only"), mcp.Enum(reviewKinds...)),
+		mcp.WithString("kind", mcp.Description("similar: pairs that may repeat or contradict each other; expired: past valid_until; unverified: not changed or verified within the period the operator set for the namespace, with separate periods for permanent facts, most recalled first; unused: not permanent, not changed and not recalled for a long time; ungrouped: no primary_tag. Omit for counts only"), mcp.Enum(reviewKinds...)),
 		mcp.WithString("namespace", mcp.Description("Filter by namespace")),
 		mcp.WithNumber("days", mcp.Description("Age in days for unused (default 90)")),
 		mcp.WithNumber("min_similarity", mcp.Description("Lowest cosine similarity for similar pairs, above 0 and at most 1 (default: the server's threshold for recognising the same fact)")),
@@ -156,8 +156,8 @@ func (s *Server) reviewMemory(ctx context.Context, req mcp.CallToolRequest) (*mc
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("scroll failed: %v", err)), nil
 	}
-	if options.kind == reviewUnverified && len(s.verifyAfterDays) == 0 {
-		return mcp.NewToolResultError("verification periods are not configured; the operator sets them with VERIFY_AFTER_DAYS"), nil
+	if options.kind == reviewUnverified && !s.verificationConfigured() {
+		return mcp.NewToolResultError("verification periods are not configured; the operator sets them with VERIFY_AFTER_DAYS or VERIFY_PERMANENT_AFTER_DAYS"), nil
 	}
 	points = reviewablePoints(points)
 	now := time.Now().UTC()
@@ -210,7 +210,7 @@ func (s *Server) reviewMemory(ctx context.Context, req mcp.CallToolRequest) (*mc
 			Unused:    len(unusedFacts(points, now, options.days)),
 			Ungrouped: len(ungroupedFacts(points, now)),
 		}
-		if len(s.verifyAfterDays) > 0 {
+		if s.verificationConfigured() {
 			unverified := len(s.unverifiedFacts(points, now))
 			counts.Unverified = &unverified
 		}

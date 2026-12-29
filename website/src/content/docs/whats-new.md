@@ -3,6 +3,14 @@ title: What's new
 description: Unreleased context-correctness improvements and upgrade notes.
 ---
 
+## Unreleased: temporary facts
+
+- `store_fact` accepts `temporary=true` for releases, open pull requests, and
+  interim statuses. The server sets their expiry to `TEMPORARY_FACT_DAYS`, 90 by
+  default.
+- When `store_fact` finds the same fact with an end date, the response explains how
+  to extend it or remove the date.
+
 ## Unreleased: fact verification
 
 - `VERIFY_AFTER_DAYS` sets, per namespace, after how many days a fact should be
@@ -10,14 +18,15 @@ description: Unreleased context-correctness improvements and upgrade notes.
   turns the feature off.
 - `recall_facts` marks facts past that period with `needs_verification` and
   `days_since_confirmed`. The mark does not change their order or visibility.
-  Permanent facts are never marked.
+  Permanent facts have a separate setting, `VERIFY_PERMANENT_AFTER_DAYS`, which is
+  also empty by default.
 - `review_memory` lists the same facts with `kind="unverified"`.
 - The Viz memory list shows the mark and can filter by it, most recalled first.
 - The new `verify_fact` tool records that a fact is still true. It changes only
   `verified_at`.
 
-If your MCP gateway approves tools by schema, review `recall_facts` and
-`review_memory` again after upgrading.
+If your MCP gateway approves tools by schema, review `store_fact`,
+`recall_facts`, and `review_memory` again after upgrading.
 
 ## Unreleased: fact integrity
 
